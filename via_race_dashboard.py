@@ -756,6 +756,8 @@ def build_climb_descend(_raw, finisher_names, _race_df):
 
         if pd.notna(t_start) and pd.notna(t_finish):
             df_pts = df_pts[(df_pts["ts"] >= t_start) & (df_pts["ts"] <= t_finish)].reset_index(drop=True)
+        elif pd.notna(t_start):
+            df_pts = df_pts[df_pts["ts"] >= t_start].reset_index(drop=True)
 
         if len(df_pts) < 2:
             continue
@@ -779,11 +781,12 @@ def build_climb_descend(_raw, finisher_names, _race_df):
         avg_descend = round(float(descend_speeds.mean()), 2)
 
         rows.append({
-            "name":           name,
-            "avg_climb_kmh":  avg_climb,
+            "name":            name,
+            "avg_climb_kmh":   avg_climb,
             "avg_descend_kmh": avg_descend,
-            "climb_ratio":    round(avg_climb / avg_descend, 3) if avg_descend > 0 else None,
-            "rank":           rank_map.get(name, 99),
+            "climb_ratio":     round(avg_climb / avg_descend, 3) if avg_descend > 0 else None,
+            "rank":            rank_map.get(name),
+            "status":          _race_df.loc[_race_df["name"] == name, "status"].iloc[0],
         })
 
     return pd.DataFrame(rows)
@@ -854,7 +857,10 @@ with st.sidebar:
     col_b.metric("Finishers", (race_df["status"] == "FINISHED").sum())
     col_a.metric("Participants", (race_df["status"] == "PARTICIPANT").sum())
 
-filtered_df = race_df[race_df["status"].isin(status_filter)]
+filtered_df      = race_df[race_df["status"].isin(status_filter)]
+finisher_names   = race_df[race_df["status"] == "FINISHED"]["name"].tolist()
+all_rider_names  = race_df["name"].tolist()
+arrivals_all     = build_gate_arrivals(raw, gates, all_rider_names)
 
 # ── Tabs ──────────────────────────────────────────────────────────────────────
 
@@ -995,6 +1001,59 @@ with tab1:
     )
     st.plotly_chart(fig_parts, use_container_width=True)
 
+    st.divider()
+    st.subheader("Where Participants Left the Race")
+    st.caption("Last mandatory gate reached by each participant, plotted on the route.")
+
+    dropout_rows = []
+    for _, pr in parts.iterrows():
+        rider_gates_hit = [g for g in gate_cols if pd.notna(pr.get(g)) and pr.get(g) <= RADIUS_M]
+        if not rider_gates_hit:
+            continue
+        lg = rider_gates_hit[-1]
+        gate_info = gates[gates["gate"] == lg]
+        if gate_info.empty:
+            continue
+        dropout_rows.append({
+            "name":      pr["name"],
+            "gates_hit": int(pr["gates_hit"]),
+            "last_gate": GATE_SHORT.get(lg, lg),
+            "lat":       gate_info.iloc[0]["lat"],
+            "lon":       gate_info.iloc[0]["lon"],
+            "dist_km":   pr["total_dist_km"],
+        })
+
+    if dropout_rows:
+        do_df = pd.DataFrame(dropout_rows)
+        fig_do = go.Figure(go.Scattermap(
+            lat=do_df["lat"],
+            lon=do_df["lon"],
+            mode="markers",
+            marker=dict(
+                size=10 + do_df["gates_hit"] * 1.2,
+                color=do_df["gates_hit"],
+                colorscale="YlOrRd",
+                colorbar=dict(title="Gates hit", thickness=14, len=0.6),
+                opacity=0.85,
+            ),
+            customdata=do_df[["name", "gates_hit", "last_gate", "dist_km"]].values,
+            hovertemplate=(
+                "<b>%{customdata[0]}</b><br>"
+                "Last gate: %{customdata[2]}<br>"
+                "Gates hit: %{customdata[1]}/19<br>"
+                "Distance: %{customdata[3]:,.0f} km"
+                "<extra></extra>"
+            ),
+        ))
+        fig_do.update_layout(
+            map_style="open-street-map",
+            map=dict(center=dict(lat=58, lon=9), zoom=4),
+            height=500,
+            template="plotly_dark",
+            margin=dict(l=0, r=0, t=0, b=0),
+        )
+        st.plotly_chart(fig_do, use_container_width=True)
+
 # ── TAB 2: Rider Profile ──────────────────────────────────────────────────────
 
 with tab2:
@@ -1081,6 +1140,64 @@ with tab2:
 
     else:
         st.info("No GPS tracking data available for this rider.")
+
+    # ── Participant context block ─────────────────────────────────────────────
+    if rider_row["status"] == "PARTICIPANT":
+        st.divider()
+        st.subheader("Race Context")
+
+        # Last gate reached (by route order)
+        gates_hit_list = [g for g in gate_cols if pd.notna(rider_row.get(g)) and rider_row.get(g) <= RADIUS_M]
+        last_gate      = gates_hit_list[-1] if gates_hit_list else None
+        last_gate_idx  = gate_cols.index(last_gate) + 1 if last_gate else 0
+
+        # Position at last gate among all riders
+        pos_at_last = None
+        if last_gate and not arrivals_all.empty and last_gate in arrivals_all.columns:
+            col_data     = arrivals_all[last_gate].dropna()
+            if selected_rider in col_data.index:
+                pos_at_last  = int(col_data.rank(method="min")[selected_rider])
+                n_at_gate    = len(col_data)
+
+        pc1, pc2, pc3 = st.columns(3)
+        pc1.metric("Last Gate Reached", f"{GATE_SHORT.get(last_gate, last_gate) if last_gate else '—'}")
+        pc2.metric("Gate Number", f"{last_gate_idx}/19" if last_gate else "—")
+        pc3.metric(
+            "Position at Last Gate",
+            f"#{pos_at_last} of {n_at_gate}" if pos_at_last is not None else "—",
+        )
+
+        # Speed vs finisher distribution
+        fin_speeds = race_df[race_df["status"] == "FINISHED"]["avg_speed_kmh"].dropna()
+        my_speed   = rider_row.get("avg_speed_kmh")
+        if my_speed and not fin_speeds.empty:
+            st.markdown("**Avg Moving Speed vs. Finisher Field**")
+            pct_rank = int((fin_speeds < my_speed).sum() / len(fin_speeds) * 100)
+            fig_spd_dist = go.Figure()
+            fig_spd_dist.add_trace(go.Histogram(
+                x=fin_speeds,
+                nbinsx=20,
+                name="Finishers",
+                marker_color="#3498db",
+                opacity=0.7,
+            ))
+            fig_spd_dist.add_vline(
+                x=my_speed,
+                line_color="#e67e22",
+                line_width=2,
+                annotation_text=f"{selected_rider.split()[-1]} ({my_speed:.1f} km/h · faster than {pct_rank}% of finishers)",
+                annotation_position="top right",
+                annotation_font_color="#e67e22",
+            )
+            fig_spd_dist.update_layout(
+                xaxis_title="Avg Moving Speed (km/h)",
+                yaxis_title="Finisher count",
+                height=260,
+                template="plotly_dark",
+                showlegend=False,
+                margin=dict(l=50, r=20, t=30, b=40),
+            )
+            st.plotly_chart(fig_spd_dist, use_container_width=True)
 
 # ── TAB 3: Gate Compliance ────────────────────────────────────────────────────
 
@@ -2085,11 +2202,10 @@ with tab10:
 # ── TAB 11: Rest Locations ────────────────────────────────────────────────────
 
 with tab11:
-    st.subheader("Rest Locations — Where Finishers Stopped")
-    st.caption("Stops where speed < 2 km/h for >= 45 minutes, clipped to race window.")
+    st.subheader("Rest Locations — Where Riders Stopped")
+    st.caption("Stops where speed < 2 km/h for >= 45 minutes, clipped to race window. Includes all riders.")
 
-    finisher_names_rest = race_df[race_df["status"] == "FINISHED"]["name"].tolist()
-    rest_df = find_rest_stops(raw, finisher_names_rest, race_df)
+    rest_df = find_rest_stops(raw, all_rider_names, race_df)
 
     if rest_df.empty:
         st.info("No rest stop data available.")
@@ -2101,7 +2217,7 @@ with tab11:
         longest_row   = rest_df.loc[longest_idx]
 
         sc1, sc2, sc3 = st.columns(3)
-        sc1.metric("Total Rest Stops (all finishers)", total_stops)
+        sc1.metric("Total Rest Stops (all riders)", total_stops)
         sc2.metric("Median Stop Duration", f"{median_dur:.2f} hrs")
         sc3.metric(
             "Longest Stop",
@@ -2168,21 +2284,21 @@ with tab11:
 # ── TAB 12: Climb vs Descend ──────────────────────────────────────────────────
 
 with tab12:
-    st.subheader("Climb vs Descend Speed — Finisher Comparison")
+    st.subheader("Climb vs Descend Speed — All Riders")
     st.caption(
         "Average moving speed (km/h) on climbing vs descending segments. "
-        "Moving = speed > 2 km/h. Climbing = elev diff > 2 m/point. Descending = elev diff < -2 m/point."
+        "Moving = speed > 2 km/h. Climbing = elev diff > 2 m/point. Descending = elev diff < -2 m/point. "
+        "Participants shown as grey markers."
     )
 
-    finisher_names_cd = race_df[race_df["status"] == "FINISHED"]["name"].tolist()
-    cd_df = build_climb_descend(raw, finisher_names_cd, race_df)
+    cd_df = build_climb_descend(raw, all_rider_names, race_df)
 
     if cd_df.empty:
         st.info("No climb/descend data available.")
     else:
         # ── Scatter plot ──────────────────────────────────────────────────────
-        cd_df = cd_df.sort_values("rank").reset_index(drop=True)
-        n_cd  = len(cd_df)
+        cd_fin   = cd_df[cd_df["status"] == "FINISHED"].sort_values("rank").reset_index(drop=True)
+        cd_parts = cd_df[cd_df["status"] == "PARTICIPANT"].reset_index(drop=True)
 
         fig_cd = go.Figure()
 
@@ -2205,21 +2321,46 @@ with tab12:
             xanchor="right",
         )
 
+        # Participants (grey, behind finishers)
+        if not cd_parts.empty:
+            fig_cd.add_trace(go.Scatter(
+                x=cd_parts["avg_climb_kmh"],
+                y=cd_parts["avg_descend_kmh"],
+                mode="markers",
+                name="Participants",
+                marker=dict(
+                    color="#888888",
+                    size=8,
+                    symbol="circle-open",
+                    line=dict(width=1.5, color="#888888"),
+                ),
+                customdata=cd_parts[["name", "avg_climb_kmh", "avg_descend_kmh", "climb_ratio"]].values,
+                hovertemplate=(
+                    "<b>%{customdata[0]}</b> (participant)<br>"
+                    "Avg climb speed: %{customdata[1]:.2f} km/h<br>"
+                    "Avg descend speed: %{customdata[2]:.2f} km/h<br>"
+                    "Climb/descend ratio: %{customdata[3]:.3f}"
+                    "<extra></extra>"
+                ),
+            ))
+
+        # Finishers (colored by rank)
         fig_cd.add_trace(go.Scatter(
-            x=cd_df["avg_climb_kmh"],
-            y=cd_df["avg_descend_kmh"],
+            x=cd_fin["avg_climb_kmh"],
+            y=cd_fin["avg_descend_kmh"],
             mode="markers+text",
-            text=cd_df["name"].apply(lambda n: n.split()[-1]),
+            name="Finishers",
+            text=cd_fin["name"].apply(lambda n: n.split()[-1]),
             textposition="top center",
             textfont=dict(size=8, color="rgba(200,200,200,0.7)"),
             marker=dict(
-                color=cd_df["rank"],
+                color=cd_fin["rank"],
                 colorscale="RdYlGn_r",
                 size=12,
                 colorbar=dict(title="Finish Rank", thickness=14, len=0.6),
                 line=dict(width=1, color="rgba(255,255,255,0.3)"),
             ),
-            customdata=cd_df[["name", "rank", "avg_climb_kmh", "avg_descend_kmh", "climb_ratio"]].values,
+            customdata=cd_fin[["name", "rank", "avg_climb_kmh", "avg_descend_kmh", "climb_ratio"]].values,
             hovertemplate=(
                 "<b>%{customdata[0]}</b><br>"
                 "Finish rank: #%{customdata[1]}<br>"
@@ -2228,7 +2369,7 @@ with tab12:
                 "Climb/descend ratio: %{customdata[4]:.3f}"
                 "<extra></extra>"
             ),
-            showlegend=False,
+            showlegend=True,
         ))
 
         fig_cd.add_annotation(
@@ -2262,7 +2403,7 @@ with tab12:
         col_climb, col_desc = st.columns(2)
 
         with col_climb:
-            top_climb = cd_df.nlargest(bar_top, "avg_climb_kmh").sort_values("avg_climb_kmh")
+            top_climb = cd_fin.nlargest(bar_top, "avg_climb_kmh").sort_values("avg_climb_kmh")
             fig_climb = go.Figure(go.Bar(
                 y=top_climb["name"].apply(lambda n: n.split()[-1] + f" (#{int(top_climb.loc[top_climb['name']==n,'rank'].iloc[0])})"),
                 x=top_climb["avg_climb_kmh"],
@@ -2285,7 +2426,7 @@ with tab12:
             st.plotly_chart(fig_climb, use_container_width=True)
 
         with col_desc:
-            top_desc = cd_df.nlargest(bar_top, "avg_descend_kmh").sort_values("avg_descend_kmh")
+            top_desc = cd_fin.nlargest(bar_top, "avg_descend_kmh").sort_values("avg_descend_kmh")
             fig_desc = go.Figure(go.Bar(
                 y=top_desc["name"].apply(lambda n: n.split()[-1] + f" (#{int(top_desc.loc[top_desc['name']==n,'rank'].iloc[0])})"),
                 x=top_desc["avg_descend_kmh"],
