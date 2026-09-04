@@ -942,6 +942,59 @@ with tab1:
     )
     st.plotly_chart(fig_lb, use_container_width=True)
 
+    st.divider()
+    st.subheader("Participants — Distance Covered")
+
+    parts = race_df[race_df["status"] == "PARTICIPANT"].copy()
+    parts = parts.sort_values(
+        ["gates_hit", "total_dist_km"], ascending=[False, False]
+    ).reset_index(drop=True)
+    parts["label"] = parts.apply(
+        lambda r: f"{r['name']}  ·  {int(r['gates_hit'])}/19 gates", axis=1
+    )
+
+    fig_parts = go.Figure()
+    fig_parts.add_trace(go.Bar(
+        y=parts["label"],
+        x=parts["total_dist_km"],
+        orientation="h",
+        name="Distance",
+        marker_color="#e67e22",
+        customdata=parts[[
+            "name", "gates_hit", "total_dist_km", "elev_gain_m", "avg_speed_kmh",
+        ]].values,
+        hovertemplate=(
+            "<b>%{customdata[0]}</b><br>"
+            "Gates: %{customdata[1]:.0f}/19<br>"
+            "Distance: %{customdata[2]:,.0f} km<br>"
+            "Elevation gain: %{customdata[3]:,.0f} m<br>"
+            "Avg speed: %{customdata[4]:.1f} km/h"
+            "<extra></extra>"
+        ),
+    ))
+
+    for _, row in parts.iterrows():
+        if row["total_dist_km"]:
+            fig_parts.add_annotation(
+                y=row["label"], x=row["total_dist_km"] + 15,
+                text=f"{row['total_dist_km']:,.0f} km",
+                showarrow=False, xanchor="left",
+                font=dict(size=10, color="#cccccc"),
+            )
+
+    fig_parts.update_layout(
+        xaxis=dict(title="Distance (km)"),
+        yaxis=dict(
+            categoryorder="array",
+            categoryarray=parts["label"].tolist()[::-1],
+        ),
+        height=max(400, len(parts) * 28),
+        template="plotly_dark",
+        margin=dict(l=260, r=100, t=20, b=40),
+        showlegend=False,
+    )
+    st.plotly_chart(fig_parts, use_container_width=True)
+
 # ── TAB 2: Rider Profile ──────────────────────────────────────────────────────
 
 with tab2:
