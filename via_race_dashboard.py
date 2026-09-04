@@ -1907,30 +1907,29 @@ with tab10:
     st.caption("Position at each mandatory gate, ranked by first arrival. Lines crossing = position changes.")
 
     finisher_names_pos = race_df[race_df["status"] == "FINISHED"]["name"].tolist()
+    all_pos_names      = race_df["name"].tolist()
 
-    arrivals_df = build_gate_arrivals(raw, gates, finisher_names_pos)
+    arrivals_df = build_gate_arrivals(raw, gates, all_pos_names)
 
     if arrivals_df.empty:
         st.info("No gate arrival data available.")
     else:
         gate_list_pos = gates["gate"].tolist()
 
-        # Build rank DataFrame: for each gate column, rank riders by elapsed_hrs
+        # Rank all riders at each gate (participants included so leaders show correctly)
         rank_df = arrivals_df.rank(axis=0, method="min")
 
-        # Determine final finish rank (by elapsed time at Volda / last gate)
-        # Use the last non-NaN gate or Volda specifically
+        # Final finish rank based on Volda arrival — finishers only
         finish_gate = "Volda"
         if finish_gate in arrivals_df.columns:
-            finish_elapsed = arrivals_df[finish_gate]
+            finish_elapsed = arrivals_df.loc[finisher_names_pos, finish_gate]
         else:
-            finish_elapsed = arrivals_df.iloc[:, -1]
+            finish_elapsed = arrivals_df.loc[finisher_names_pos].iloc[:, -1]
 
-        final_rank = finish_elapsed.rank(method="min").fillna(len(finisher_names_pos) + 1)
-        n_riders   = len(finisher_names_pos)
+        final_rank = finish_elapsed.rank(method="min")
+        n_finishers = len(finisher_names_pos)
 
-        # Short x-axis labels
-        x_labels = [GATE_SHORT.get(g, g) for g in gate_list_pos]
+        x_labels  = [GATE_SHORT.get(g, g) for g in gate_list_pos]
         x_indices = list(range(len(gate_list_pos)))
 
         import plotly.colors as pc_pos
@@ -1943,14 +1942,55 @@ with tab10:
 
         fig_pos = go.Figure()
 
+        # Draw participants first so finisher lines render on top
+        first_participant = True
         for rider_name in arrivals_df.index:
-            r_final = final_rank.get(rider_name, n_riders)
-            color   = rank_to_color_pos(r_final, n_riders)
+            if rider_name in finisher_names_pos:
+                continue
 
-            y_vals        = []
-            x_vals        = []
-            hover_texts   = []
+            y_vals, x_vals, hover_texts = [], [], []
+            for xi, gate in enumerate(gate_list_pos):
+                elapsed = arrivals_df.loc[rider_name, gate]
+                pos     = rank_df.loc[rider_name, gate] if not pd.isna(elapsed) else None
+                if pd.isna(elapsed) or pos is None:
+                    y_vals.append(None)
+                    x_vals.append(xi)
+                    hover_texts.append(None)
+                else:
+                    y_vals.append(int(pos))
+                    x_vals.append(xi)
+                    elapsed_d = elapsed / 24
+                    hover_texts.append(
+                        f"<b>{rider_name}</b> (participant)<br>"
+                        f"Gate: {GATE_SHORT.get(gate, gate)}<br>"
+                        f"Position: #{int(pos)}<br>"
+                        f"Elapsed: {elapsed:.1f} hrs ({elapsed_d:.2f} days)"
+                    )
 
+            fig_pos.add_trace(go.Scatter(
+                x=x_vals,
+                y=y_vals,
+                mode="lines+markers",
+                name=rider_name,
+                line=dict(color="#888888", width=1, dash="dash"),
+                marker=dict(size=4, color="#888888"),
+                hovertemplate="%{text}<extra></extra>",
+                text=hover_texts,
+                connectgaps=False,
+                legendgroup="participants",
+                legendgrouptitle=dict(text="Participants") if first_participant else dict(),
+            ))
+            first_participant = False
+
+        # Draw finishers on top
+        first_finisher = True
+        for rider_name in arrivals_df.index:
+            if rider_name not in finisher_names_pos:
+                continue
+            r_final = final_rank.get(rider_name, n_finishers)
+            color   = rank_to_color_pos(r_final, n_finishers)
+
+            y_vals, x_vals, hover_texts = [], [], []
             for xi, gate in enumerate(gate_list_pos):
                 elapsed = arrivals_df.loc[rider_name, gate]
                 pos     = rank_df.loc[rider_name, gate] if not pd.isna(elapsed) else None
@@ -1979,7 +2019,10 @@ with tab10:
                 hovertemplate="%{text}<extra></extra>",
                 text=hover_texts,
                 connectgaps=False,
+                legendgroup="finishers",
+                legendgrouptitle=dict(text="Finishers") if first_finisher else dict(),
             ))
+            first_finisher = False
 
         fig_pos.update_layout(
             xaxis=dict(
