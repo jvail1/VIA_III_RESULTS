@@ -1664,8 +1664,8 @@ with tab7:
         y=eff_df["elapsed_hrs"],
         mode="markers+text",
         text=eff_df["name"].apply(lambda n: n.split()[-1]),
-        textposition="top center",
-        textfont=dict(size=9, color="rgba(200,200,200,0.8)"),
+        textposition="middle right",
+        textfont=dict(size=9, color="rgba(220,220,220,0.9)"),
         marker=dict(
             color=eff_df["rank"],
             colorscale="RdYlGn_r",
@@ -1697,7 +1697,7 @@ with tab7:
         yaxis=dict(title="Elapsed Race Time (hrs)"),
         height=580,
         template="plotly_dark",
-        margin=dict(l=60, r=80, t=20, b=60),
+        margin=dict(l=60, r=120, t=20, b=60),
     )
     st.plotly_chart(fig_eff, use_container_width=True)
 
