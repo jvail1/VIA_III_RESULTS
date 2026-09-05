@@ -281,7 +281,7 @@ NAMED_LOCATIONS = {
     "Leikanger Fjordhotel":      (61.2153, 6.5642),
     "Raubergstulen":             (61.8382, 8.5694),
     "Thon Hotel Horten":         (59.4137, 10.4869),
-    "Lübeck Start Area":         (53.8726, 10.6670),
+    "B&B Hotel Lübeck-Hbf":      (53.8726, 10.6670),
     "Sunndalsøra Hotel":         (62.7680, 8.0640),
     "Dombås Hotel":              (62.6741, 8.5657),
 }
