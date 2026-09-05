@@ -1107,23 +1107,34 @@ with tab1:
 
     if dropout_rows:
         do_df = pd.DataFrame(dropout_rows)
+
+        # Aggregate by gate: count riders, list names
+        gate_groups = (
+            do_df.groupby(["last_gate", "lat", "lon", "gates_hit"])
+            .agg(
+                n_riders=("name", "count"),
+                riders=("name", lambda x: ", ".join(sorted(x))),
+            )
+            .reset_index()
+        )
+
         fig_do = go.Figure(go.Scattermap(
-            lat=do_df["lat"],
-            lon=do_df["lon"],
+            lat=gate_groups["lat"],
+            lon=gate_groups["lon"],
             mode="markers",
             marker=dict(
-                size=10 + do_df["gates_hit"] * 1.2,
-                color=do_df["gates_hit"],
+                size=10 + gate_groups["n_riders"] * 8,
+                color=gate_groups["n_riders"],
                 colorscale="YlOrRd",
-                colorbar=dict(title="Gates hit", thickness=14, len=0.6),
+                colorbar=dict(title="Riders dropped", thickness=14, len=0.6),
                 opacity=0.85,
             ),
-            customdata=do_df[["name", "gates_hit", "last_gate", "dist_km"]].values,
+            customdata=gate_groups[["last_gate", "gates_hit", "n_riders", "riders"]].values,
             hovertemplate=(
                 "<b>%{customdata[0]}</b><br>"
-                "Last gate: %{customdata[2]}<br>"
-                "Gates hit: %{customdata[1]}/19<br>"
-                "Distance: %{customdata[3]:,.0f} km"
+                "Gate #%{customdata[1]}/19<br>"
+                "Riders dropped: %{customdata[2]}<br>"
+                "%{customdata[3]}"
                 "<extra></extra>"
             ),
         ))
