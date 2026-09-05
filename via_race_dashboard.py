@@ -2529,8 +2529,11 @@ with tab12:
             fig_cd.add_trace(go.Scatter(
                 x=cd_parts["avg_climb_kmh"],
                 y=cd_parts["avg_descend_kmh"],
-                mode="markers",
+                mode="markers+text",
                 name="Participants",
+                text=cd_parts["name"].apply(lambda n: n.split()[-1]),
+                textposition="top center",
+                textfont=dict(size=8, color="rgba(150,150,150,0.7)"),
                 marker=dict(
                     color="#888888",
                     size=8,
