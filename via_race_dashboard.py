@@ -1953,11 +1953,11 @@ with tab7:
 # ── TAB 8: Route Heatmap ──────────────────────────────────────────────────────
 
 with tab8:
-    st.subheader("Route Heatmap — All Finisher Tracks")
+    st.subheader("Route Heatmap — All Rider Tracks")
     st.caption(
-        "Every finisher's GPS track overlaid. "
-        "Colour = finish rank (green #1 → red last). "
-        "Thick bright lines = where the fast riders went."
+        "Every rider's GPS track overlaid. "
+        "Finishers coloured by rank (green #1 → red last). "
+        "Participants shown in grey."
     )
 
     hm_col1, hm_col2 = st.columns([4, 1])
@@ -1986,7 +1986,13 @@ with tab8:
         finisher_names_hm = [n for n in finisher_rank_df["name"].tolist() if n not in optouts]
         n_fin = len(finisher_names_hm)
 
-        all_tracks = get_all_finisher_tracks(raw, set(finisher_names_hm), n_pts=hm_res)
+        participant_names_hm = [
+            n for n in race_df[race_df["status"] == "PARTICIPANT"]["name"].tolist()
+            if n not in optouts
+        ]
+
+        all_tracks      = get_all_finisher_tracks(raw, set(finisher_names_hm), n_pts=hm_res)
+        part_tracks     = get_all_finisher_tracks(raw, set(participant_names_hm), n_pts=hm_res)
 
         # Build a continuous colour scale mapped to rank (1=best=green, n=worst=red)
         import plotly.colors as pc
@@ -2029,6 +2035,25 @@ with tab8:
                 ),
                 showlegend=True,
             ))
+
+        # Participant tracks (grey, behind finishers)
+        first_part = True
+        for name in participant_names_hm:
+            track = part_tracks.get(name)
+            if track is None or track.empty:
+                continue
+            fig_hm.add_trace(go.Scattermap(
+                lat=track["lat"],
+                lon=track["lon"],
+                mode="lines",
+                line=dict(color="rgba(160,160,160,0.5)", width=1.5),
+                name=name,
+                legendgroup="participants",
+                legendgrouptitle=dict(text="Participants") if first_part else None,
+                hovertemplate=f"<b>{name}</b> (participant)<extra></extra>",
+                showlegend=True,
+            ))
+            first_part = False
 
         if hm_show_gates:
             fig_hm.add_trace(go.Scattermap(
@@ -2086,7 +2111,7 @@ with tab8:
         st.plotly_chart(fig_hm, use_container_width=True)
 
     st.caption(
-        f"Showing {len(all_tracks)} finisher tracks · "
+        f"Showing {len(all_tracks)} finisher tracks + {len(part_tracks)} participant tracks · "
         f"double-click a legend entry to isolate that rider's route"
     )
 
