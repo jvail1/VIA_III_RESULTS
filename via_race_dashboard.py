@@ -923,6 +923,17 @@ race_df, gate_cols = build_race_df(raw, gates)
 visit_order_df     = build_gate_visit_order(raw, gates)
 optouts            = load_optouts()
 
+# ── Session state defaults ────────────────────────────────────────────────────
+
+if "status_filter" not in st.session_state:
+    st.session_state["status_filter"] = ["FINISHED", "PARTICIPANT"]
+
+_sf0   = st.session_state["status_filter"] or ["FINISHED", "PARTICIPANT"]
+_pool0 = sorted(race_df[race_df["status"].isin(_sf0)]["name"].tolist()) or sorted(race_df["name"].tolist())
+_default_rider = next((r for r in ("Adam Bialek", "Jason Vail") if r in _pool0), _pool0[0])
+if "selected_rider" not in st.session_state or st.session_state["selected_rider"] not in _pool0:
+    st.session_state["selected_rider"] = _default_rider
+
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 
 with st.sidebar:
@@ -934,44 +945,14 @@ with st.sidebar:
     st.title("VIA Race III")
     st.caption("Ultima Thule · NL → NO · ~4,000 km")
     st.divider()
-
-    status_filter = st.multiselect(
-        "Status filter",
-        options=["FINISHED", "PARTICIPANT"],
-        default=["FINISHED", "PARTICIPANT"],
-        help=(
-            "Filters the ✅ Gate Compliance matrix and the 🗺️ Route Map rider list. "
-            "The 🏆 Leaderboard, ⚡ Segments, and 📋 Gate Order tabs always show "
-            "finishers only and are unaffected by this filter."
-        ),
-    )
-
-    # Rider selector respects the status filter so browsing stays consistent.
-    # Falls back to the full list if the filter produces an empty set.
-    _selector_pool = race_df[race_df["status"].isin(status_filter)] if status_filter else race_df
-    rider_options  = sorted(_selector_pool["name"].tolist()) or sorted(race_df["name"].tolist())
-    _default_rider = next(
-        (r for r in ("Adam Bialek", "Jason Vail") if r in rider_options),
-        rider_options[0],
-    )
-    selected_rider = st.selectbox(
-        "Rider (detail / map)",
-        rider_options,
-        index=rider_options.index(_default_rider),
-        help=(
-            "Drives 🚴 Rider Profile, the per-rider view in 📋 Gate Order, "
-            "and the default selection in 🗺️ Route Map. "
-            "List is filtered to the statuses selected above."
-        ),
-    )
-
-    st.divider()
     col_a, col_b = st.columns(2)
     col_a.metric("Riders", len(race_df))
     col_b.metric("Finishers", (race_df["status"] == "FINISHED").sum())
     col_a.metric("Participants", (race_df["status"] == "PARTICIPANT").sum())
 
-filtered_df      = race_df[race_df["status"].isin(status_filter)]
+_sf          = st.session_state["status_filter"] or ["FINISHED", "PARTICIPANT"]
+filtered_df  = race_df[race_df["status"].isin(_sf)]
+selected_rider = st.session_state["selected_rider"]
 finisher_names   = race_df[race_df["status"] == "FINISHED"]["name"].tolist()
 all_rider_names  = race_df["name"].tolist()
 arrivals_all     = build_gate_arrivals(raw, gates, all_rider_names)
@@ -996,6 +977,34 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12 = st.t
 # ── TAB 1: Leaderboard ────────────────────────────────────────────────────────
 
 with tab1:
+    # ── Controls (persist via session_state across all tabs) ──────────────────
+    _c1, _c2 = st.columns(2)
+    status_filter = _c1.multiselect(
+        "Status filter",
+        options=["FINISHED", "PARTICIPANT"],
+        key="status_filter",
+        help=(
+            "Filters the ✅ Gate Compliance matrix and the 🗺️ Route Map rider list. "
+            "The 🏆 Leaderboard, ⚡ Segments, and 📋 Gate Order tabs always show "
+            "finishers only and are unaffected by this filter."
+        ),
+    )
+    _selector_pool = race_df[race_df["status"].isin(status_filter)] if status_filter else race_df
+    _rider_opts    = sorted(_selector_pool["name"].tolist()) or sorted(race_df["name"].tolist())
+    if st.session_state.get("selected_rider") not in _rider_opts:
+        st.session_state["selected_rider"] = _rider_opts[0]
+    _c2.selectbox(
+        "Rider (detail / map)",
+        _rider_opts,
+        key="selected_rider",
+        help=(
+            "Drives 🚴 Rider Profile, the per-rider view in 📋 Gate Order, "
+            "and the default selection in 🗺️ Route Map. "
+            "List is filtered to the statuses selected above."
+        ),
+    )
+    st.divider()
+
     st.subheader("Finisher Leaderboard — Elapsed Race Time")
 
     finishers = race_df[race_df["status"] == "FINISHED"].copy()
