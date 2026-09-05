@@ -664,13 +664,15 @@ def find_rest_stops(_raw, finisher_names, _race_df):
             continue
         t_start  = rider_row.iloc[0]["race_start"]
         t_finish = rider_row.iloc[0]["race_finish"]
-        if pd.isna(t_start) or pd.isna(t_finish):
+        if pd.isna(t_start):
             continue
 
         df_pts = pd.DataFrame(pts)
         df_pts["ts"] = pd.to_datetime(df_pts["ts"])
         df_pts = df_pts.sort_values("ts").reset_index(drop=True)
-        df_pts = df_pts[(df_pts["ts"] >= t_start) & (df_pts["ts"] <= t_finish)].reset_index(drop=True)
+        df_pts = df_pts[df_pts["ts"] >= t_start].reset_index(drop=True)
+        if pd.notna(t_finish):
+            df_pts = df_pts[df_pts["ts"] <= t_finish].reset_index(drop=True)
 
         if len(df_pts) < 2:
             continue
@@ -716,6 +718,67 @@ def find_rest_stops(_raw, finisher_names, _race_df):
                 })
 
     return pd.DataFrame(rows)
+
+
+def cluster_rest_stops(rest_df, radius_m=600):
+    """
+    Group nearby rest stops into location clusters.
+    Returns one row per cluster with rider count, centroid, and rider list.
+    """
+    if rest_df.empty:
+        return pd.DataFrame()
+
+    def _haversine(lat1, lon1, lat2, lon2):
+        R = 6371000
+        phi1, phi2 = np.radians(lat1), np.radians(lat2)
+        dphi = np.radians(lat2 - lat1)
+        dlam = np.radians(lon2 - lon1)
+        a = np.sin(dphi / 2) ** 2 + np.cos(phi1) * np.cos(phi2) * np.sin(dlam / 2) ** 2
+        return R * 2 * np.arcsin(np.sqrt(a))
+
+    lats = rest_df["lat"].values
+    lons = rest_df["lon"].values
+    cluster_ids   = np.full(len(rest_df), -1, dtype=int)
+    cluster_lats  = []
+    cluster_lons  = []
+    cluster_sizes = []
+
+    for i in range(len(rest_df)):
+        best_cid, best_d = -1, float("inf")
+        for cid in range(len(cluster_lats)):
+            d = _haversine(lats[i], lons[i], cluster_lats[cid], cluster_lons[cid])
+            if d < best_d:
+                best_d, best_cid = d, cid
+        if best_d <= radius_m:
+            cluster_ids[i] = best_cid
+            n = cluster_sizes[best_cid]
+            cluster_lats[best_cid] = (cluster_lats[best_cid] * n + lats[i]) / (n + 1)
+            cluster_lons[best_cid] = (cluster_lons[best_cid] * n + lons[i]) / (n + 1)
+            cluster_sizes[best_cid] += 1
+        else:
+            cluster_ids[i] = len(cluster_lats)
+            cluster_lats.append(lats[i])
+            cluster_lons.append(lons[i])
+            cluster_sizes.append(1)
+
+    rest_df = rest_df.copy()
+    rest_df["cluster"] = cluster_ids
+
+    rows = []
+    for cid in range(len(cluster_lats)):
+        cdf = rest_df[rest_df["cluster"] == cid]
+        riders = sorted(cdf["name"].unique().tolist())
+        rows.append({
+            "lat":         cluster_lats[cid],
+            "lon":         cluster_lons[cid],
+            "n_riders":    len(riders),
+            "n_stops":     len(cdf),
+            "avg_dur_hrs": round(cdf["duration_hrs"].mean(), 2),
+            "riders":      riders,
+            "riders_str":  ", ".join(r.split()[-1] for r in riders),
+        })
+
+    return pd.DataFrame(rows).sort_values("n_riders", ascending=False).reset_index(drop=True)
 
 
 @st.cache_data
@@ -2223,6 +2286,68 @@ with tab11:
             "Longest Stop",
             f"{longest_row['duration_hrs']:.2f} hrs — {longest_row['name']}",
         )
+
+        # ── Popular rest locations (clustered) ───────────────────────────────
+        st.divider()
+        st.subheader("Popular Rest Locations")
+        st.caption("Stops within 600 m of each other are grouped. Circle size = number of riders.")
+
+        clust_df = cluster_rest_stops(rest_df, radius_m=600)
+        shared   = clust_df[clust_df["n_riders"] > 1].reset_index(drop=True)
+
+        if not shared.empty:
+            fig_clust = go.Figure(go.Scattermap(
+                lat=shared["lat"],
+                lon=shared["lon"],
+                mode="markers",
+                marker=dict(
+                    size=8 + shared["n_riders"] * 5,
+                    color=shared["n_riders"],
+                    colorscale="YlOrRd",
+                    colorbar=dict(title="Riders", thickness=14, len=0.6),
+                    opacity=0.85,
+                ),
+                customdata=shared[["n_riders", "n_stops", "avg_dur_hrs", "riders_str"]].values,
+                hovertemplate=(
+                    "<b>%{customdata[3]}</b><br>"
+                    "Riders: %{customdata[0]}<br>"
+                    "Total stops: %{customdata[1]}<br>"
+                    "Avg duration: %{customdata[2]:.2f} hrs"
+                    "<extra></extra>"
+                ),
+            ))
+            fig_clust.update_layout(
+                map_style="open-street-map",
+                map=dict(center=dict(lat=58, lon=9), zoom=4),
+                height=500,
+                template="plotly_dark",
+                margin=dict(l=0, r=0, t=0, b=0),
+            )
+            st.plotly_chart(fig_clust, use_container_width=True)
+
+            st.subheader("Shared Locations — Rider List")
+            tbl_rows = []
+            for _, cr in shared.iterrows():
+                tbl_rows.append({
+                    "Riders":         cr["n_riders"],
+                    "Avg Stay (hrs)": cr["avg_dur_hrs"],
+                    "Who stopped":    cr["riders_str"],
+                })
+            st.dataframe(
+                pd.DataFrame(tbl_rows),
+                hide_index=True,
+                use_container_width=True,
+                column_config={
+                    "Riders":         st.column_config.NumberColumn(width="small"),
+                    "Avg Stay (hrs)": st.column_config.NumberColumn(width="small"),
+                },
+            )
+        else:
+            st.info("No locations with multiple riders found at this clustering radius.")
+
+        # ── Individual stops map ──────────────────────────────────────────────
+        st.divider()
+        st.subheader("All Individual Rest Stops")
 
         # Scale marker sizes by duration
         dur_min = rest_df["duration_hrs"].min()
