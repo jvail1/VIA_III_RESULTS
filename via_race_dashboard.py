@@ -1659,6 +1659,43 @@ with tab6:
     )
     df_segs, leg_summary = build_segments(raw, visit_order_df, gates, finisher_names_seg)
 
+    # Append selected rider's segments if they're a participant (not already in df_segs)
+    if selected_rider not in set(df_segs["rider"]):
+        try:
+            _pr = next(
+                r for r in raw["participants"]
+                if f"{r['first_name']} {r['last_name']}" == selected_rider
+            )
+            _pts    = _pr["points"]
+            _ts     = pd.to_datetime([p["ts"] for p in _pts])
+            _spd    = np.array([p["speed"] for p in _pts])
+            _visits = (
+                visit_order_df[visit_order_df["name"] == selected_rider]
+                .sort_values("visit_order").reset_index(drop=True)
+            )
+            _common_legs = set(df_segs["leg"].unique())
+            _extra = []
+            for _i in range(len(_visits) - 1):
+                _g_from = _visits.loc[_i,   "gate"]
+                _g_to   = _visits.loc[_i+1, "gate"]
+                _leg    = GATE_SHORT.get(_g_from, _g_from) + " → " + GATE_SHORT.get(_g_to, _g_to)
+                if _leg not in _common_legs:
+                    continue
+                _t_from  = _visits.loc[_i,   "visited_at"]
+                _t_to    = _visits.loc[_i+1, "visited_at"]
+                _elapsed = (_t_to - _t_from).total_seconds() / 3600
+                _moving  = _spd[(_ts >= _t_from) & (_ts <= _t_to)]
+                _moving  = _moving[_moving > 2]
+                _avg     = round(float(_moving.mean()), 1) if len(_moving) > 0 else None
+                _extra.append({
+                    "rider": selected_rider, "from_gate": _g_from, "to_gate": _g_to,
+                    "elapsed_hrs": round(_elapsed, 2), "avg_speed_kmh": _avg, "leg": _leg,
+                })
+            if _extra:
+                df_segs = pd.concat([df_segs, pd.DataFrame(_extra)], ignore_index=True)
+        except StopIteration:
+            pass
+
     leg_order = leg_summary["leg"].tolist()
 
     # ── Interactive strip chart ───────────────────────────────────────────────
