@@ -1669,11 +1669,17 @@ with tab6:
     fig_seg = go.Figure()
 
     for _, row in df_segs.dropna(subset=["avg_speed_kmh"]).iterrows():
-        is_fast = row["rider"] == fast_map.get(row["leg"])
-        is_slow = row["rider"] == slow_map.get(row["leg"])
-        color   = "#e74c3c" if is_fast else ("#3498db" if is_slow else "rgba(160,160,160,0.5)")
-        size    = 12 if (is_fast or is_slow) else 7
-        symbol  = "star" if is_fast else ("square" if is_slow else "circle")
+        is_selected = row["rider"] == selected_rider
+        is_fast     = row["rider"] == fast_map.get(row["leg"])
+        is_slow     = row["rider"] == slow_map.get(row["leg"])
+        if is_selected:
+            color, size, symbol = "#f1c40f", 13, "diamond"
+        elif is_fast:
+            color, size, symbol = "#e74c3c", 12, "star"
+        elif is_slow:
+            color, size, symbol = "#3498db", 12, "square"
+        else:
+            color, size, symbol = "rgba(160,160,160,0.5)", 7, "circle"
 
         fig_seg.add_trace(go.Scatter(
             x=[row["avg_speed_kmh"]],
@@ -1702,6 +1708,8 @@ with tab6:
         ))
 
     # Legend traces
+    fig_seg.add_trace(go.Scatter(x=[None], y=[None], mode="markers",
+        marker=dict(color="#f1c40f", size=11, symbol="diamond"), name=selected_rider))
     fig_seg.add_trace(go.Scatter(x=[None], y=[None], mode="markers",
         marker=dict(color="#e74c3c", size=10, symbol="star"), name="Fastest on leg"))
     fig_seg.add_trace(go.Scatter(x=[None], y=[None], mode="markers",
