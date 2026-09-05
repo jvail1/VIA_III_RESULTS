@@ -945,6 +945,19 @@ with st.sidebar:
     st.title("VIA Race III")
     st.caption("Ultima Thule · NL → NO · ~4,000 km")
     st.divider()
+    _sb_pool = sorted(race_df[race_df["status"].isin(_sf0)]["name"].tolist()) or sorted(race_df["name"].tolist())
+    if st.session_state.get("selected_rider") not in _sb_pool:
+        st.session_state["selected_rider"] = _sb_pool[0]
+    st.selectbox(
+        "Rider",
+        _sb_pool,
+        key="selected_rider",
+        help=(
+            "Drives 🚴 Rider Profile, the per-rider view in 📋 Gate Order, "
+            "and the default selection in 🗺️ Route Map."
+        ),
+    )
+    st.divider()
     col_a, col_b = st.columns(2)
     col_a.metric("Riders", len(race_df))
     col_b.metric("Finishers", (race_df["status"] == "FINISHED").sum())
@@ -977,9 +990,8 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12 = st.t
 # ── TAB 1: Leaderboard ────────────────────────────────────────────────────────
 
 with tab1:
-    # ── Controls (persist via session_state across all tabs) ──────────────────
-    _c1, _c2 = st.columns(2)
-    status_filter = _c1.multiselect(
+    # ── Status filter (persists via session_state) ────────────────────────────
+    st.multiselect(
         "Status filter",
         options=["FINISHED", "PARTICIPANT"],
         key="status_filter",
@@ -987,20 +999,6 @@ with tab1:
             "Filters the ✅ Gate Compliance matrix and the 🗺️ Route Map rider list. "
             "The 🏆 Leaderboard, ⚡ Segments, and 📋 Gate Order tabs always show "
             "finishers only and are unaffected by this filter."
-        ),
-    )
-    _selector_pool = race_df[race_df["status"].isin(status_filter)] if status_filter else race_df
-    _rider_opts    = sorted(_selector_pool["name"].tolist()) or sorted(race_df["name"].tolist())
-    if st.session_state.get("selected_rider") not in _rider_opts:
-        st.session_state["selected_rider"] = _rider_opts[0]
-    _c2.selectbox(
-        "Rider (detail / map)",
-        _rider_opts,
-        key="selected_rider",
-        help=(
-            "Drives 🚴 Rider Profile, the per-rider view in 📋 Gate Order, "
-            "and the default selection in 🗺️ Route Map. "
-            "List is filtered to the statuses selected above."
         ),
     )
     st.divider()
