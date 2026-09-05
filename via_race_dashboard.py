@@ -2270,6 +2270,19 @@ with tab11:
 
     rest_df = find_rest_stops(raw, all_rider_names, race_df)
 
+    # Strip stops at the Volda finish — riders slowing to a halt at the line
+    # inflate that cluster and aren't meaningful rest locations.
+    volda_row = gates[gates["gate"] == "Volda"]
+    if not rest_df.empty and not volda_row.empty:
+        vlat, vlon = volda_row.iloc[0]["lat"], volda_row.iloc[0]["lon"]
+        _lats = rest_df["lat"].values
+        _lons = rest_df["lon"].values
+        _dlat = np.radians(vlat - _lats)
+        _dlon = np.radians(vlon - _lons)
+        _a = np.sin(_dlat / 2) ** 2 + np.cos(np.radians(_lats)) * np.cos(np.radians(vlat)) * np.sin(_dlon / 2) ** 2
+        _dist_to_volda = 6_371_000 * 2 * np.arcsin(np.sqrt(_a.clip(0, 1)))
+        rest_df = rest_df[_dist_to_volda > 2000].reset_index(drop=True)
+
     if rest_df.empty:
         st.info("No rest stop data available.")
     else:
