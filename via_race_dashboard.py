@@ -2651,7 +2651,4 @@ with tab12:
             )
             st.plotly_chart(fig_desc, use_container_width=True)
 
-        st.caption(
-            "Note: Matthew Downie's position in each ranking reflects his overall pacing strategy — "
-            "check his placement in both climb and descend charts to see how his speed profile compares to the field."
-        )
+
