@@ -764,8 +764,9 @@ def cluster_rest_stops(rest_df, radius_m=600, gates_df=None):
     rest_df = rest_df.copy()
     rest_df["cluster"] = cluster_ids
 
-    # Pre-build nearest-gate lookup if gates provided
-    def _nearest_gate(lat, lon):
+    # Label each cluster: use KML location name directly if within 1.5 km,
+    # otherwise show distance to nearest gate.
+    def _location_label(lat, lon):
         if gates_df is None or gates_df.empty:
             return ""
         glats = gates_df["lat"].values
@@ -775,9 +776,11 @@ def cluster_rest_stops(rest_df, radius_m=600, gates_df=None):
         a     = np.sin(dlat / 2) ** 2 + np.cos(np.radians(lat)) * np.cos(np.radians(glats)) * np.sin(dlon / 2) ** 2
         dists = 6_371_000 * 2 * np.arcsin(np.sqrt(a.clip(0, 1)))
         idx   = int(np.argmin(dists))
-        km    = round(dists[idx] / 1000, 0)
-        name  = GATE_SHORT.get(gates_df.iloc[idx]["gate"], gates_df.iloc[idx]["gate"])
-        return f"{name} (~{int(km)} km)"
+        km    = dists[idx] / 1000
+        name  = gates_df.iloc[idx]["gate"]
+        if km <= 1.5:
+            return name
+        return f"~{int(round(km, 0))} km from {GATE_SHORT.get(name, name)}"
 
     rows = []
     for cid in range(len(cluster_lats)):
@@ -791,7 +794,7 @@ def cluster_rest_stops(rest_df, radius_m=600, gates_df=None):
             "avg_dur_hrs": round(cdf["duration_hrs"].mean(), 2),
             "riders":      riders,
             "riders_str":  ", ".join(r.split()[-1] for r in riders),
-            "nearest_gate": _nearest_gate(cluster_lats[cid], cluster_lons[cid]),
+            "nearest_gate": _location_label(cluster_lats[cid], cluster_lons[cid]),
         })
 
     return pd.DataFrame(rows).sort_values("n_riders", ascending=False).reset_index(drop=True)
@@ -2359,7 +2362,7 @@ with tab11:
             tbl_rows = []
             for _, cr in shared.iterrows():
                 tbl_rows.append({
-                    "Nearest Gate":   cr["nearest_gate"],
+                    "Location":       cr["nearest_gate"],
                     "Riders":         cr["n_riders"],
                     "Avg Stay (hrs)": cr["avg_dur_hrs"],
                     "Who stopped":    cr["riders_str"],
@@ -2369,7 +2372,7 @@ with tab11:
                 hide_index=True,
                 use_container_width=True,
                 column_config={
-                    "Nearest Gate":   st.column_config.TextColumn(width="medium"),
+                    "Location":       st.column_config.TextColumn(width="medium"),
                     "Riders":         st.column_config.NumberColumn(width="small"),
                     "Avg Stay (hrs)": st.column_config.NumberColumn(width="small"),
                 },
