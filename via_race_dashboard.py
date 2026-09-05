@@ -271,8 +271,9 @@ STRUCTURAL_GATES = {"Suleskard", "Dalsnibba", "Lysebotn"}
 # Named locations not in the KML (hotels, refuges) used to label rest clusters.
 # Format: "Display Name": (lat, lon)
 NAMED_LOCATIONS = {
-    "Hotel Grotli":    (62.0139, 7.6326),
-    "Turtagrø Hotell": (61.5050, 7.8018),
+    "Hotel Grotli":          (62.0139, 7.6326),
+    "Turtagrø Hotell":       (61.5050, 7.8018),
+    "Sitla Motel & Apartment": (61.3094, 7.8136),
 }
 
 GATE_TYPE = {}  # populated after gate_cols is known
