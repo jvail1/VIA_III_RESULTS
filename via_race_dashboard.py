@@ -268,6 +268,13 @@ REFUGE_GATE = "Botn Fjellstue"
 # Gates where road topology forces an out-and-back — not navigator error
 STRUCTURAL_GATES = {"Suleskard", "Dalsnibba", "Lysebotn"}
 
+# Named locations not in the KML (hotels, refuges) used to label rest clusters.
+# Format: "Display Name": (lat, lon)
+NAMED_LOCATIONS = {
+    "Hotel Grotli":    (62.0139, 7.6326),
+    "Turtagrø Hotell": (61.5050, 7.8018),
+}
+
 GATE_TYPE = {}  # populated after gate_cols is known
 
 
@@ -764,11 +771,11 @@ def cluster_rest_stops(rest_df, radius_m=600, gates_df=None):
     rest_df = rest_df.copy()
     rest_df["cluster"] = cluster_ids
 
-    # Label each cluster: use KML location name directly if within 1.5 km,
-    # otherwise show distance to nearest gate.
-    def _location_label(lat, lon):
+    # Label each cluster: named locations first, then KML gates.
+    def _nearest_gate_label(lat, lon):
+        """Return (gate_name, km) for the closest mandatory gate."""
         if gates_df is None or gates_df.empty:
-            return ""
+            return "", 0.0
         glats = gates_df["lat"].values
         glons = gates_df["lon"].values
         dlat  = np.radians(glats - lat)
@@ -776,11 +783,25 @@ def cluster_rest_stops(rest_df, radius_m=600, gates_df=None):
         a     = np.sin(dlat / 2) ** 2 + np.cos(np.radians(lat)) * np.cos(np.radians(glats)) * np.sin(dlon / 2) ** 2
         dists = 6_371_000 * 2 * np.arcsin(np.sqrt(a.clip(0, 1)))
         idx   = int(np.argmin(dists))
-        km    = dists[idx] / 1000
-        name  = gates_df.iloc[idx]["gate"]
-        if km <= 1.5:
-            return name
-        return f"~{int(round(km, 0))} km from {GATE_SHORT.get(name, name)}"
+        return gates_df.iloc[idx]["gate"], dists[idx] / 1000
+
+    def _location_label(lat, lon):
+        gate_name, gate_km = _nearest_gate_label(lat, lon)
+        gate_str = f"~{int(round(gate_km))} km from {GATE_SHORT.get(gate_name, gate_name)}"
+
+        # Check named locations (hotels etc.) within 800 m
+        for loc_name, (loc_lat, loc_lon) in NAMED_LOCATIONS.items():
+            dlat = np.radians(loc_lat - lat)
+            dlon = np.radians(loc_lon - lon)
+            a    = np.sin(dlat / 2) ** 2 + np.cos(np.radians(lat)) * np.cos(np.radians(loc_lat)) * np.sin(dlon / 2) ** 2
+            d_km = 6_371_000 * 2 * np.arcsin(np.sqrt(max(0.0, min(1.0, a)))) / 1000
+            if d_km <= 0.8:
+                return f"{loc_name} · {gate_str}"
+
+        # Fall back to gate label
+        if gate_km <= 1.5:
+            return gate_name
+        return gate_str
 
     rows = []
     for cid in range(len(cluster_lats)):
