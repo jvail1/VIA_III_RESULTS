@@ -720,7 +720,7 @@ def find_rest_stops(_raw, finisher_names, _race_df):
     return pd.DataFrame(rows)
 
 
-def cluster_rest_stops(rest_df, radius_m=600):
+def cluster_rest_stops(rest_df, radius_m=600, gates_df=None):
     """
     Group nearby rest stops into location clusters.
     Returns one row per cluster with rider count, centroid, and rider list.
@@ -764,6 +764,21 @@ def cluster_rest_stops(rest_df, radius_m=600):
     rest_df = rest_df.copy()
     rest_df["cluster"] = cluster_ids
 
+    # Pre-build nearest-gate lookup if gates provided
+    def _nearest_gate(lat, lon):
+        if gates_df is None or gates_df.empty:
+            return ""
+        glats = gates_df["lat"].values
+        glons = gates_df["lon"].values
+        dlat  = np.radians(glats - lat)
+        dlon  = np.radians(glons - lon)
+        a     = np.sin(dlat / 2) ** 2 + np.cos(np.radians(lat)) * np.cos(np.radians(glats)) * np.sin(dlon / 2) ** 2
+        dists = 6_371_000 * 2 * np.arcsin(np.sqrt(a.clip(0, 1)))
+        idx   = int(np.argmin(dists))
+        km    = round(dists[idx] / 1000, 0)
+        name  = GATE_SHORT.get(gates_df.iloc[idx]["gate"], gates_df.iloc[idx]["gate"])
+        return f"{name} (~{int(km)} km)"
+
     rows = []
     for cid in range(len(cluster_lats)):
         cdf = rest_df[rest_df["cluster"] == cid]
@@ -776,6 +791,7 @@ def cluster_rest_stops(rest_df, radius_m=600):
             "avg_dur_hrs": round(cdf["duration_hrs"].mean(), 2),
             "riders":      riders,
             "riders_str":  ", ".join(r.split()[-1] for r in riders),
+            "nearest_gate": _nearest_gate(cluster_lats[cid], cluster_lons[cid]),
         })
 
     return pd.DataFrame(rows).sort_values("n_riders", ascending=False).reset_index(drop=True)
@@ -2281,7 +2297,7 @@ with tab11:
         _dlon = np.radians(vlon - _lons)
         _a = np.sin(_dlat / 2) ** 2 + np.cos(np.radians(_lats)) * np.cos(np.radians(vlat)) * np.sin(_dlon / 2) ** 2
         _dist_to_volda = 6_371_000 * 2 * np.arcsin(np.sqrt(_a.clip(0, 1)))
-        rest_df = rest_df[_dist_to_volda > 2000].reset_index(drop=True)
+        rest_df = rest_df[_dist_to_volda > 8000].reset_index(drop=True)
 
     if rest_df.empty:
         st.info("No rest stop data available.")
@@ -2305,7 +2321,7 @@ with tab11:
         st.subheader("Popular Rest Locations")
         st.caption("Stops within 600 m of each other are grouped. Circle size = number of riders.")
 
-        clust_df = cluster_rest_stops(rest_df, radius_m=600)
+        clust_df = cluster_rest_stops(rest_df, radius_m=600, gates_df=gates)
         shared   = clust_df[clust_df["n_riders"] > 1].reset_index(drop=True)
 
         if not shared.empty:
@@ -2320,9 +2336,10 @@ with tab11:
                     colorbar=dict(title="Riders", thickness=14, len=0.6),
                     opacity=0.85,
                 ),
-                customdata=shared[["n_riders", "n_stops", "avg_dur_hrs", "riders_str"]].values,
+                customdata=shared[["n_riders", "n_stops", "avg_dur_hrs", "riders_str", "nearest_gate"]].values,
                 hovertemplate=(
                     "<b>%{customdata[3]}</b><br>"
+                    "Near: %{customdata[4]}<br>"
                     "Riders: %{customdata[0]}<br>"
                     "Total stops: %{customdata[1]}<br>"
                     "Avg duration: %{customdata[2]:.2f} hrs"
@@ -2342,6 +2359,7 @@ with tab11:
             tbl_rows = []
             for _, cr in shared.iterrows():
                 tbl_rows.append({
+                    "Nearest Gate":   cr["nearest_gate"],
                     "Riders":         cr["n_riders"],
                     "Avg Stay (hrs)": cr["avg_dur_hrs"],
                     "Who stopped":    cr["riders_str"],
@@ -2351,6 +2369,7 @@ with tab11:
                 hide_index=True,
                 use_container_width=True,
                 column_config={
+                    "Nearest Gate":   st.column_config.TextColumn(width="medium"),
                     "Riders":         st.column_config.NumberColumn(width="small"),
                     "Avg Stay (hrs)": st.column_config.NumberColumn(width="small"),
                 },
