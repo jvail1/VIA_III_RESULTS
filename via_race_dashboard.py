@@ -57,7 +57,7 @@ STATUS_COLORS = {
 # Riders confirmed as official finishers by race organisers, overriding gate check.
 # Values are column overrides applied after build_race_df().
 OFFICIAL_FINISHER_OVERRIDES = {
-    "Bruno Wicht":  {},
+    "Bruno Wicht":      {},
     "Adam Bialek":  {
         "total_days":    8.62,
         "race_finish":   pd.Timestamp("2026-08-01 20:23:29"),
@@ -70,6 +70,15 @@ OFFICIAL_FINISHER_OVERRIDES = {
         "ride_time_hrs": 175.1,
         "avg_speed_kmh": 19.6,
     },
+    # GPS tracker logged slightly outside 500m radius at one gate each — confirmed finishers
+    "Gert Jan Schilder":  {},
+    "Krystian Jakubek":   {},
+    "Mathias Mücke":      {},
+    "Matthew Downie":     {},
+    "Samuel Cibulka":     {},
+    "Gernot Stenz":       {},
+    "Jan-Willem Bobbink": {},
+    "Johann Bollen":      {},
 }
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
