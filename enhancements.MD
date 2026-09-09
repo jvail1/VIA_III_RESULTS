@@ -1,0 +1,12 @@
+- Add a 10% distance increase adjustment to each rider's total distance.
+- Add adventure riders and sketch out adventure route and gates.
+- Combine speed and elevation on the rider profile tab and add a speed trend line.
+- Add different colors for up to 5 rider selections to show contrasting routes.
+  - Include directional arrows on routes.
+  - shade color intensity to indicate distance traveled?
+- Real time leaders chart that plays from start to finish. (use avg speed?)
+- Increase segment analysis leader board to 5 per segment.
+- How many miles were repeated in more than one direction rather than how many gates were visited more than once?
+- Other ways to measure position at each gate?
+- Troubleshoot inaccuracies on the climbing and descending speed analysis.
+
