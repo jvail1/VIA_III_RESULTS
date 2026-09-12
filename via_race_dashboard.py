@@ -1117,7 +1117,9 @@ def build_gates_replay_data(_arrivals_df, _race_df, max_hours):
         if pd.isna(r_start):
             continue
         rider_start_h = (r_start - race_epoch).total_seconds() / 3600
-        gate_arrivals = _arrivals_df.loc[name].dropna()
+        gate_arrivals = _arrivals_df.loc[name].dropna().drop(
+            ["De Proloog, Amerongen", "Volda"], errors="ignore"
+        )
 
         counts = []
         for h in range(max_hours + 1):
@@ -2577,7 +2579,7 @@ def race_replay_fragment(replay_df, gates_replay_df, max_hours):
         # Color bars by gates hit (YlGn: few gates = yellow, many = dark green)
         import plotly.colors as _pc
         _cs = _pc.get_colorscale("YlGn")
-        max_gates = 19
+        max_gates = 17  # 19 total minus start and finish gates
         bar_colors = [
             _pc.sample_colorscale(_cs, [max(0.15, g / max_gates)])[0]
             for g in gate_vals
