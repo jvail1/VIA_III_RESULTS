@@ -2917,207 +2917,124 @@ with tab12:
 
 # ── TAB 13: Race Replay ───────────────────────────────────────────────────────
 
+# Session state for animation controls
+if "replay_step" not in st.session_state:
+    st.session_state["replay_step"] = 0
+if "replay_playing" not in st.session_state:
+    st.session_state["replay_playing"] = False
+
 with tab13:
-    st.subheader("Race Replay — Distance Covered Over Time")
-    st.caption("Cumulative GPS odometer distance per finisher · 6-hour steps · press ▶ Play to animate")
+    st.subheader("Race Replay")
+    st.caption("Cumulative GPS distance per finisher in 6-hour steps")
 
     anim_steps, anim_interp, anim_t0 = build_race_animation(raw, race_df)
 
-    if not anim_interp:
+    if not anim_interp or not anim_steps:
         st.info("No animation data available.")
     else:
         import plotly.colors as pc
+        import time as _time
 
-        # Assign a consistent color to each rider by final finish rank
         fin_order = (
             race_df[race_df["status"] == "FINISHED"]
             .dropna(subset=["total_days"])
             .sort_values("total_days")["name"]
             .tolist()
         )
-        # Only include riders we have animation data for
         fin_order = [n for n in fin_order if n in anim_interp]
         n_riders  = len(fin_order)
+        n_steps   = len(anim_steps)
 
         palette   = pc.sample_colorscale("Turbo", [i / max(n_riders - 1, 1) for i in range(n_riders)])
         color_map = {name: palette[i] for i, name in enumerate(fin_order)}
+        max_dist  = max(v[-1] for v in anim_interp.values()) * 1.05
 
-        max_dist = max(v[-1] for v in anim_interp.values()) * 1.05
-
-        def _frame(step_idx):
-            t = anim_steps[step_idx]
-            frame_data = sorted(
-                [(name, anim_interp[name][step_idx]) for name in fin_order],
-                key=lambda x: x[1],
-            )
-            names  = [d[0].split()[-1] for d in frame_data]
-            dists  = [round(d[1], 1) for d in frame_data]
-            colors = [color_map[d[0]] for d in frame_data]
-            elapsed = (t - anim_t0).total_seconds() / 86400
-            return names, dists, colors, elapsed, t
-
-        # Initial frame
-        y0, x0, c0, e0, _ = _frame(0)
-
-        frames = []
-        slider_steps = []
-        for si in range(len(anim_steps)):
-            yn, xn, cn, en, tn = _frame(si)
-            frames.append(go.Frame(
-                data=[go.Bar(
-                    x=xn, y=yn, orientation="h",
-                    marker_color=cn,
-                    text=[f"{d:,.0f} km" for d in xn],
-                    textposition="outside",
-                    cliponaxis=False,
-                )],
-                layout=go.Layout(
-                    title_text=f"Day {en:.1f}  ·  {tn.strftime('%b %d %H:%M')}",
-                    yaxis=dict(categoryorder="array", categoryarray=yn),
-                ),
-                name=str(si),
-            ))
-            slider_steps.append(dict(
-                method="animate",
-                args=[[str(si)], dict(mode="immediate", frame=dict(duration=400, redraw=True),
-                                      transition=dict(duration=200))],
-                label=tn.strftime("%b %d"),
-            ))
-
-        fig_replay = go.Figure(
-            data=[go.Bar(
-                x=x0, y=y0, orientation="h",
-                marker_color=c0,
-                text=[f"{d:,.0f} km" for d in x0],
-                textposition="outside",
-                cliponaxis=False,
-            )],
-            frames=frames,
-            layout=go.Layout(
-                title=f"Day {e0:.1f}  ·  {anim_steps[0].strftime('%b %d %H:%M')}",
-                xaxis=dict(range=[0, max_dist], title="Distance (km)", fixedrange=True),
-                yaxis=dict(categoryorder="array", categoryarray=y0, tickfont=dict(size=11)),
-                height=max(500, n_riders * 22 + 120),
-                template="plotly_dark",
-                margin=dict(l=130, r=120, t=50, b=60),
-                updatemenus=[dict(
-                    type="buttons",
-                    showactive=False,
-                    x=0.0, y=-0.06, xanchor="left",
-                    buttons=[
-                        dict(label="▶ Play", method="animate",
-                             args=[None, dict(frame=dict(duration=400, redraw=True),
-                                              fromcurrent=True, transition=dict(duration=200))]),
-                        dict(label="⏸ Pause", method="animate",
-                             args=[[None], dict(frame=dict(duration=0, redraw=False),
-                                                mode="immediate")]),
-                    ],
-                )],
-                sliders=[dict(
-                    active=0,
-                    x=0.08, len=0.92,
-                    currentvalue=dict(prefix="", font=dict(size=12)),
-                    transition=dict(duration=200),
-                    steps=slider_steps,
-                )],
-            ),
-        )
-        chart_height = max(500, n_riders * 22 + 250)
-        html_str = fig_replay.to_html(include_plotlyjs="cdn", full_html=True)
-        st.components.v1.html(html_str, height=chart_height, scrolling=False)
-
-    st.divider()
-    st.subheader("Route Map Replay")
-    st.caption("Each rider's route grows towards the finish · press ▶ Play to animate")
-
-    map_steps, map_tracks, map_t0 = build_map_animation(raw, race_df)
-
-    if map_tracks:
-        import plotly.colors as pc
-
-        map_fin_order = (
-            race_df[race_df["status"] == "FINISHED"]
-            .dropna(subset=["total_days"])
-            .sort_values("total_days")["name"]
-            .tolist()
-        )
-        map_fin_order = [n for n in map_fin_order if n in map_tracks]
+        map_steps, map_tracks, map_t0 = build_map_animation(raw, race_df)
+        map_fin_order = [n for n in fin_order if n in map_tracks]
         n_map = len(map_fin_order)
-        map_palette  = pc.sample_colorscale("Turbo", [i / max(n_map - 1, 1) for i in range(n_map)])
-        map_color    = {name: map_palette[i] for i, name in enumerate(map_fin_order)}
+        map_palette = pc.sample_colorscale("Turbo", [i / max(n_map - 1, 1) for i in range(n_map)])
+        map_color   = {name: map_palette[i] for i, name in enumerate(map_fin_order)}
 
-        # Initial traces (empty — race hasn't started)
-        map_init_traces = []
+        # ── Controls ─────────────────────────────────────────────────────────
+        ctrl1, ctrl2, ctrl3 = st.columns([1, 1, 8])
+        if ctrl1.button("▶ Play", use_container_width=True):
+            st.session_state["replay_playing"] = True
+            if st.session_state["replay_step"] >= n_steps - 1:
+                st.session_state["replay_step"] = 0
+        if ctrl2.button("⏸ Pause", use_container_width=True):
+            st.session_state["replay_playing"] = False
+
+        step = st.slider(
+            "Time",
+            min_value=0, max_value=n_steps - 1,
+            value=st.session_state["replay_step"],
+            format="",
+            label_visibility="collapsed",
+            key="replay_slider",
+        )
+        st.session_state["replay_step"] = step
+
+        t_now    = anim_steps[step]
+        elapsed  = (t_now - anim_t0).total_seconds() / 86400
+        st.caption(f"**Day {elapsed:.1f}  ·  {t_now.strftime('%A %b %d %H:%M')}**")
+
+        # ── Bar chart ────────────────────────────────────────────────────────
+        frame_data = sorted(
+            [(name, anim_interp[name][step]) for name in fin_order],
+            key=lambda x: x[1],
+        )
+        fig_bar = go.Figure(go.Bar(
+            x=[round(d[1], 1) for d in frame_data],
+            y=[d[0].split()[-1] for d in frame_data],
+            orientation="h",
+            marker_color=[color_map[d[0]] for d in frame_data],
+            text=[f"{d[1]:,.0f} km" for d in frame_data],
+            textposition="outside",
+            cliponaxis=False,
+        ))
+        fig_bar.update_layout(
+            xaxis=dict(range=[0, max_dist], title="Distance (km)", fixedrange=True),
+            yaxis=dict(tickfont=dict(size=11), fixedrange=True),
+            height=max(420, n_riders * 20 + 80),
+            template="plotly_dark",
+            margin=dict(l=130, r=120, t=10, b=40),
+        )
+        st.plotly_chart(fig_bar, use_container_width=True, config={"displayModeBar": False})
+
+        # ── Route map ────────────────────────────────────────────────────────
+        st.subheader("Route Map")
+        t_ns = t_now.value
+        fig_map_r = go.Figure()
         for name in map_fin_order:
-            map_init_traces.append(go.Scattermap(
-                lat=[], lon=[],
-                mode="lines",
-                line=dict(color=map_color[name], width=2),
-                name=name.split()[-1],
-                hoverinfo="name",
-            ))
-
-        # One frame per time step
-        map_frames = []
-        map_slider_steps = []
-        for si, t in enumerate(map_steps):
-            t_ns = t.value
-            frame_traces = []
-            for name in map_fin_order:
-                trk = map_tracks[name]
-                visible = trk["ts_ns"] <= t_ns
-                frame_traces.append(go.Scattermap(
+            trk     = map_tracks[name]
+            visible = trk["ts_ns"] <= t_ns
+            if visible.any():
+                fig_map_r.add_trace(go.Scattermap(
                     lat=trk["lat"][visible].tolist(),
                     lon=trk["lon"][visible].tolist(),
                     mode="lines",
                     line=dict(color=map_color[name], width=2),
+                    name=name.split()[-1],
+                    hoverinfo="name",
                 ))
-            elapsed = (t - map_t0).total_seconds() / 86400
-            map_frames.append(go.Frame(
-                data=frame_traces,
-                name=str(si),
-                layout=go.Layout(title_text=f"Day {elapsed:.1f}  ·  {t.strftime('%b %d %H:%M')}"),
-            ))
-            map_slider_steps.append(dict(
-                method="animate",
-                args=[[str(si)], dict(mode="immediate",
-                                      frame=dict(duration=400, redraw=True),
-                                      transition=dict(duration=200))],
-                label=t.strftime("%b %d"),
-            ))
-
-        fig_map_anim = go.Figure(
-            data=map_init_traces,
-            frames=map_frames,
-            layout=go.Layout(
-                title=f"Day 0  ·  {map_steps[0].strftime('%b %d %H:%M')}",
-                map_style="carto-darkmatter",
-                map=dict(center=dict(lat=58, lon=9), zoom=4),
-                height=620,
-                template="plotly_dark",
-                margin=dict(l=0, r=0, t=40, b=60),
-                legend=dict(bgcolor="rgba(20,20,20,0.7)", bordercolor="#444",
-                            borderwidth=1, font=dict(size=9)),
-                updatemenus=[dict(
-                    type="buttons", showactive=False,
-                    x=0.0, y=-0.06, xanchor="left",
-                    buttons=[
-                        dict(label="▶ Play", method="animate",
-                             args=[None, dict(frame=dict(duration=400, redraw=True),
-                                              fromcurrent=True, transition=dict(duration=200))]),
-                        dict(label="⏸ Pause", method="animate",
-                             args=[[None], dict(frame=dict(duration=0, redraw=False),
-                                                mode="immediate")]),
-                    ],
-                )],
-                sliders=[dict(
-                    active=0, x=0.08, len=0.92,
-                    currentvalue=dict(prefix="", font=dict(size=12)),
-                    transition=dict(duration=200),
-                    steps=map_slider_steps,
-                )],
-            ),
+        fig_map_r.update_layout(
+            map_style="carto-darkmatter",
+            map=dict(center=dict(lat=58, lon=9), zoom=4),
+            height=580,
+            template="plotly_dark",
+            margin=dict(l=0, r=0, t=0, b=0),
+            legend=dict(bgcolor="rgba(20,20,20,0.7)", bordercolor="#444",
+                        borderwidth=1, font=dict(size=9)),
         )
-        map_html = fig_map_anim.to_html(include_plotlyjs="cdn", full_html=True)
-        st.components.v1.html(map_html, height=720, scrolling=False)
+        st.plotly_chart(fig_map_r, use_container_width=True, config={"displayModeBar": False})
+
+        # ── Auto-advance ─────────────────────────────────────────────────────
+        if st.session_state["replay_playing"]:
+            _time.sleep(0.5)
+            next_step = step + 1
+            if next_step >= n_steps:
+                st.session_state["replay_playing"] = False
+            else:
+                st.session_state["replay_step"] = next_step
+            st.rerun()
 
