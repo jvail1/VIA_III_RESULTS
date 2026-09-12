@@ -2969,5 +2969,7 @@ with tab13:
                 )],
             ),
         )
-        st.plotly_chart(fig_replay, use_container_width=True)
+        chart_height = max(500, n_riders * 22 + 250)
+        html_str = fig_replay.to_html(include_plotlyjs="cdn", full_html=True)
+        st.components.v1.html(html_str, height=chart_height, scrolling=False)
 
