@@ -893,18 +893,25 @@ def build_climb_descend(_raw, finisher_names, _race_df):
         alts = pd.Series(alts).ffill().bfill().values
 
         speeds    = df_pts["speed"].values
+        odos      = df_pts["odo"].values.astype(float)
+        ts_vals   = df_pts["ts"].values
         elev_diff = np.diff(alts)
         spd_pairs = speeds[:-1]
+        odo_diff  = np.diff(odos)
+        dt_hrs    = np.diff(ts_vals).astype("timedelta64[s]").astype(float) / 3600
 
         moving = spd_pairs > 2
-        climb_speeds   = spd_pairs[moving & (elev_diff > 2)]
-        descend_speeds = spd_pairs[moving & (elev_diff < -2)]
 
-        if len(climb_speeds) == 0 or len(descend_speeds) == 0:
+        climb_dist = odo_diff[moving & (elev_diff > 2)].sum()
+        climb_time = dt_hrs[moving & (elev_diff > 2)].sum()
+        desc_dist  = odo_diff[moving & (elev_diff < -2)].sum()
+        desc_time  = dt_hrs[moving & (elev_diff < -2)].sum()
+
+        if climb_dist <= 0 or climb_time <= 0 or desc_dist <= 0 or desc_time <= 0:
             continue
 
-        avg_climb   = round(float(climb_speeds.mean()),   2)
-        avg_descend = round(float(descend_speeds.mean()), 2)
+        avg_climb   = round(climb_dist / climb_time,  2)
+        avg_descend = round(desc_dist  / desc_time,   2)
 
         rows.append({
             "name":            name,
@@ -2625,8 +2632,8 @@ with tab11:
 with tab12:
     st.subheader("Climb vs Descend Speed — All Riders")
     st.caption(
-        "Average moving speed (km/h) on climbing vs descending segments. "
-        "Moving = speed > 2 km/h. Climbing = elev diff > 2 m/point. Descending = elev diff < -2 m/point. "
+        "Avg speed = GPS odometer distance ÷ elapsed time for climbing vs descending intervals. "
+        "Climbing = elev diff > 2 m/point · Descending = elev diff < −2 m/point · Moving = speed > 2 km/h. "
         "Participants shown as grey markers."
     )
 
