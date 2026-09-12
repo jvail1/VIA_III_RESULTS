@@ -103,6 +103,38 @@ def first_gate_hit(lats, lons, ts, gate_lat, gate_lon, radius=RADIUS_M):
     return ts[hits[0]] if len(hits) else None
 
 
+def _route_bearing(lat1, lon1, lat2, lon2):
+    dlon = np.radians(lon2 - lon1)
+    la1, la2 = np.radians(lat1), np.radians(lat2)
+    x = np.sin(dlon) * np.cos(la2)
+    y = np.cos(la1) * np.sin(la2) - np.sin(la1) * np.cos(la2) * np.cos(dlon)
+    return (np.degrees(np.arctan2(x, y)) + 360) % 360
+
+
+def add_direction_arrows(fig, track, color, step=35, size=11, legendgroup=None):
+    """Overlay unicode directional arrows at regular intervals along a route track."""
+    t = track.dropna(subset=["lat", "lon"]).reset_index(drop=True)
+    if len(t) < 2:
+        return
+    _arrows = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
+    lats, lons, texts = [], [], []
+    for i in range(0, len(t) - 1, step):
+        b = _route_bearing(t.loc[i, "lat"], t.loc[i, "lon"],
+                           t.loc[i + 1, "lat"], t.loc[i + 1, "lon"])
+        lats.append(t.loc[i, "lat"])
+        lons.append(t.loc[i, "lon"])
+        texts.append(_arrows[int((b + 22.5) / 45) % 8])
+    fig.add_trace(go.Scattermap(
+        lat=lats, lon=lons,
+        mode="text",
+        text=texts,
+        textfont=dict(size=size, color=color),
+        hoverinfo="skip",
+        showlegend=False,
+        legendgroup=legendgroup,
+    ))
+
+
 def compute_elev_gain(pts, valid_range=(-100, 2500), step_threshold=5):
     alts = np.array([p["alt"] for p in pts], dtype=float)
     alts[(alts < valid_range[0]) | (alts > valid_range[1])] = np.nan
@@ -1464,6 +1496,7 @@ with tab4:
                 name=f"{rname} ({r_status})",
                 hoverinfo="name",
             ))
+            add_direction_arrows(fig_map, track, color)
 
         if show_gates:
             fig_map.add_trace(go.Scattermap(
@@ -2068,6 +2101,7 @@ with tab8:
                 ),
                 showlegend=True,
             ))
+            add_direction_arrows(fig_hm, track, color, step=50, size=10)
 
         # Participant tracks (grey, behind finishers)
         first_part = True
@@ -2086,6 +2120,8 @@ with tab8:
                 hovertemplate=f"<b>{name}</b> (participant)<extra></extra>",
                 showlegend=True,
             ))
+            add_direction_arrows(fig_hm, track, "rgba(160,160,160,0.6)", step=50, size=9,
+                                 legendgroup="participants")
             first_part = False
 
         if hm_show_gates:
