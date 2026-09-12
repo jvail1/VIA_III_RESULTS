@@ -45,9 +45,10 @@ if _required_pw:
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
-DATA_PATH  = "via_race_26_export.json"
-KML_PATH   = "VIA Chapter III - RACE Route & Locations.kml"
-RADIUS_M   = 1000
+DATA_PATH        = "via_race_26_export.json"
+KML_PATH         = "VIA Chapter III - RACE Route & Locations.kml"
+ADV_ROUTE_PATH   = "VIA_ADVENTURE_C3_route.gpx"
+RADIUS_M         = 1000
 
 STATUS_COLORS = {
     "FINISHED":    "#2ecc71",
@@ -239,6 +240,21 @@ def load_gates():
                     lon, lat, *_ = map(float, coords.strip().split(","))
                     gates.append({"gate": name, "lat": lat, "lon": lon})
     return pd.DataFrame(gates)
+
+
+@st.cache_data
+def load_adventure_route(max_pts=1500):
+    """Parse the planned Adventure route GPX into a downsampled lat/lon DataFrame."""
+    if not Path(ADV_ROUTE_PATH).exists():
+        return pd.DataFrame()
+    tree = ET.parse(ADV_ROUTE_PATH)
+    root = tree.getroot()
+    ns   = {"gpx": "http://www.topografix.com/GPX/1/1"}
+    pts  = root.findall(".//gpx:trkpt", ns)
+    lats = [float(p.attrib["lat"]) for p in pts]
+    lons = [float(p.attrib["lon"]) for p in pts]
+    idx  = np.round(np.linspace(0, len(lats) - 1, min(max_pts, len(lats)))).astype(int)
+    return pd.DataFrame({"lat": [lats[i] for i in idx], "lon": [lons[i] for i in idx]})
 
 
 @st.cache_data
@@ -1144,6 +1160,7 @@ raw                = load_raw()
 gates              = load_gates()
 race_df, gate_cols = build_race_df(raw, gates)
 adventure_df       = build_adventure_df(raw)
+adv_route          = load_adventure_route()
 visit_order_df     = build_gate_visit_order(raw, gates)
 optouts            = load_optouts()
 replay_df, max_replay_hours = build_replay_data(raw, race_df)
@@ -1634,7 +1651,11 @@ with tab4:
             key=_MAP_KEY,
             max_selections=5,
         )
-        show_gates = st.toggle("Show mandatory gates", value=True)
+        show_gates     = st.toggle("Show mandatory gates", value=True)
+        show_adv_route = st.toggle(
+            "Show Adventure route", value=st.session_state.get("show_adventure", False),
+            disabled=adv_route.empty,
+        )
         max_pts    = st.slider("Track resolution (points per rider)", 100, 500, 250, step=50)
 
     with map_col1:
@@ -1667,6 +1688,16 @@ with tab4:
                 hoverinfo="name",
             ))
             add_direction_arrows(fig_map, track)
+
+        if show_adv_route and not adv_route.empty:
+            fig_map.add_trace(go.Scattermap(
+                lat=adv_route["lat"], lon=adv_route["lon"],
+                mode="lines",
+                line=dict(color=STATUS_COLORS["ADVENTURE"], width=1.5, dash="dot"),
+                name="Adventure Route (planned)",
+                hoverinfo="name",
+                opacity=0.7,
+            ))
 
         if show_gates:
             fig_map.add_trace(go.Scattermap(
