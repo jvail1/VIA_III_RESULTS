@@ -1340,20 +1340,28 @@ with tab1:
 # ── TAB 2: Rider Profile ──────────────────────────────────────────────────────
 
 with tab2:
-    rider_row = race_df[race_df["name"] == selected_rider].iloc[0]
-    track     = get_rider_track(raw, selected_rider)
+    _is_adventure = selected_rider not in race_df["name"].values
+    if _is_adventure:
+        rider_row = adventure_df[adventure_df["name"] == selected_rider].iloc[0]
+    else:
+        rider_row = race_df[race_df["name"] == selected_rider].iloc[0]
+    track = get_rider_track(raw, selected_rider)
 
     st.subheader(f"{selected_rider}  ·  Bib {rider_row['bib']}")
 
     # KPI cards
-    c1, c2, c3, c4, c5, c6 = st.columns(6)
-    status_label = rider_row["status"]
-    c1.metric("Status", status_label)
-    c2.metric("Gates Hit", f"{int(rider_row['gates_hit'])}/19")
-    c3.metric("Distance", f"{rider_row['total_dist_km']:,.0f} km" if rider_row["total_dist_km"] else "—")
-    c4.metric("Elevation", f"{rider_row['elev_gain_m']:,.0f} m" if rider_row["elev_gain_m"] else "—")
-    c5.metric("Elapsed", f"{rider_row['total_days']:.1f} d" if rider_row["total_days"] else "—")
-    c6.metric("Avg Speed", f"{rider_row['avg_speed_kmh']:.1f} km/h" if rider_row["avg_speed_kmh"] else "—")
+    if _is_adventure:
+        c1, c2 = st.columns(2)
+        c1.metric("Status", "Adventure")
+        c2.metric("Distance", f"{rider_row['total_dist_km']:,.0f} km" if rider_row["total_dist_km"] else "—")
+    else:
+        c1, c2, c3, c4, c5, c6 = st.columns(6)
+        c1.metric("Status", rider_row["status"])
+        c2.metric("Gates Hit", f"{int(rider_row['gates_hit'])}/19")
+        c3.metric("Distance", f"{rider_row['total_dist_km']:,.0f} km" if rider_row["total_dist_km"] else "—")
+        c4.metric("Elevation", f"{rider_row['elev_gain_m']:,.0f} m" if rider_row["elev_gain_m"] else "—")
+        c5.metric("Elapsed", f"{rider_row['total_days']:.1f} d" if rider_row["total_days"] else "—")
+        c6.metric("Avg Speed", f"{rider_row['avg_speed_kmh']:.1f} km/h" if rider_row["avg_speed_kmh"] else "—")
     st.caption("ℹ️ Madcap.cc indicates that total route distances can be undercounted by ~10%. Please refer to your GPS files for more accurate distances.")
 
     st.divider()
@@ -1361,10 +1369,10 @@ with tab2:
     if selected_rider in optouts:
         st.info("GPS track data for this rider is not displayed at their request.")
     elif not track.empty:
-        # Clip to race window
-        t_start  = rider_row["race_start"]
-        t_finish = rider_row["race_finish"]
-        if pd.notna(t_start) and pd.notna(t_finish):
+        # Clip to race window (adventure riders have no start/finish times)
+        t_start  = rider_row.get("race_start")  if not _is_adventure else None
+        t_finish = rider_row.get("race_finish") if not _is_adventure else None
+        if t_start is not None and t_finish is not None and pd.notna(t_start) and pd.notna(t_finish):
             track_race = track[(track["ts"] >= t_start) & (track["ts"] <= t_finish)].copy()
         else:
             track_race = track.copy()
@@ -1428,29 +1436,30 @@ with tab2:
         )
         st.plotly_chart(fig_combined, use_container_width=True)
 
-        # Gate table
-        st.subheader("Gate Compliance")
-        gate_rows = []
-        for g in gate_cols:
-            dist = rider_row.get(g)
-            hit  = dist is not None and dist <= RADIUS_M
-            gate_rows.append({
-                "Gate":             g,
-                "Closest Approach": f"{dist:,.0f} m" if dist is not None else "—",
-                "Result":           "✅  Hit" if hit else "❌  Missed",
-            })
-        st.dataframe(
-            pd.DataFrame(gate_rows),
-            hide_index=True,
-            use_container_width=True,
-            column_config={"Result": st.column_config.TextColumn(width="small")},
-        )
+        # Gate table — race riders only
+        if not _is_adventure:
+            st.subheader("Gate Compliance")
+            gate_rows = []
+            for g in gate_cols:
+                dist = rider_row.get(g)
+                hit  = dist is not None and dist <= RADIUS_M
+                gate_rows.append({
+                    "Gate":             g,
+                    "Closest Approach": f"{dist:,.0f} m" if dist is not None else "—",
+                    "Result":           "✅  Hit" if hit else "❌  Missed",
+                })
+            st.dataframe(
+                pd.DataFrame(gate_rows),
+                hide_index=True,
+                use_container_width=True,
+                column_config={"Result": st.column_config.TextColumn(width="small")},
+            )
 
     else:
         st.info("No GPS tracking data available for this rider.")
 
     # ── Participant context block ─────────────────────────────────────────────
-    if rider_row["status"] == "PARTICIPANT":
+    if not _is_adventure and rider_row["status"] == "PARTICIPANT":
         st.divider()
         st.subheader("Race Context")
 
