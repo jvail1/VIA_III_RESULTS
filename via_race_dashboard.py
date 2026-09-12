@@ -2918,8 +2918,8 @@ with tab12:
 # ── TAB 13: Race Replay ───────────────────────────────────────────────────────
 
 # Session state for animation controls
-if "replay_step" not in st.session_state:
-    st.session_state["replay_step"] = 0
+if "replay_slider" not in st.session_state:
+    st.session_state["replay_slider"] = 0
 if "replay_playing" not in st.session_state:
     st.session_state["replay_playing"] = False
 
@@ -2959,20 +2959,17 @@ with tab13:
         ctrl1, ctrl2, ctrl3 = st.columns([1, 1, 8])
         if ctrl1.button("▶ Play", use_container_width=True):
             st.session_state["replay_playing"] = True
-            if st.session_state["replay_step"] >= n_steps - 1:
-                st.session_state["replay_step"] = 0
+            if st.session_state["replay_slider"] >= n_steps - 1:
+                st.session_state["replay_slider"] = 0
         if ctrl2.button("⏸ Pause", use_container_width=True):
             st.session_state["replay_playing"] = False
 
+        # key-only slider — no value= param so session state drives it cleanly
         step = st.slider(
-            "Time",
-            min_value=0, max_value=n_steps - 1,
-            value=st.session_state["replay_step"],
-            format="",
-            label_visibility="collapsed",
+            "Time", min_value=0, max_value=n_steps - 1,
+            format="", label_visibility="collapsed",
             key="replay_slider",
         )
-        st.session_state["replay_step"] = step
 
         t_now    = anim_steps[step]
         elapsed  = (t_now - anim_t0).total_seconds() / 86400
@@ -3035,6 +3032,6 @@ with tab13:
             if next_step >= n_steps:
                 st.session_state["replay_playing"] = False
             else:
-                st.session_state["replay_step"] = next_step
+                st.session_state["replay_slider"] = next_step
             st.rerun()
 
