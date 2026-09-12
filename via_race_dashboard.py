@@ -136,8 +136,8 @@ def _seg_km(lat1, lon1, lat2, lon2):
     return 2 * R * np.arcsin(np.sqrt(max(a, 0)))
 
 
-def add_direction_arrows(fig, track, spacing_km=180, wing_km=22,
-                         color="rgba(26,35,126,0.75)"):
+def add_direction_arrows(fig, track, spacing_km=180, wing_km=10,
+                         color="#000000"):
     """V-shape chevrons at geo-intervals showing direction of travel."""
     t = track.dropna(subset=["lat", "lon"]).reset_index(drop=True)
     if len(t) < 2:
@@ -164,7 +164,7 @@ def add_direction_arrows(fig, track, spacing_km=180, wing_km=22,
     fig.add_trace(go.Scattermap(
         lat=lats, lon=lons,
         mode="lines",
-        line=dict(color=color, width=1.5),
+        line=dict(color=color, width=2),
         hoverinfo="skip",
         showlegend=False,
     ))
