@@ -387,16 +387,16 @@ def build_gate_popularity(_visit_df, finisher_names, all_gate_cols, short_map):
 
 @st.cache_data
 def build_segments(_raw, _visit_df, _gates, finisher_names, radius=RADIUS_M):
-    """Gate-to-gate elapsed time and avg moving speed for each finisher."""
+    """Gate-to-gate elapsed time and avg speed (odo distance ÷ elapsed time) for each finisher."""
     seg_rows = []
     for rname in finisher_names:
         rider_raw = next(
             r for r in _raw["participants"]
             if f"{r['first_name']} {r['last_name']}" == rname
         )
-        pts     = rider_raw["points"]
+        pts    = rider_raw["points"]
         ts_all  = pd.to_datetime([p["ts"] for p in pts])
-        spd_all = np.array([p["speed"] for p in pts])
+        odo_all = np.array([p["odo"] for p in pts])
 
         visits = (
             _visit_df[_visit_df["name"] == rname]
@@ -410,9 +410,12 @@ def build_segments(_raw, _visit_df, _gates, finisher_names, radius=RADIUS_M):
             g_to    = visits.loc[i+1, "gate"]
             elapsed = (t_to - t_from).total_seconds() / 3600
             in_seg  = (ts_all >= t_from) & (ts_all <= t_to)
-            moving  = spd_all[in_seg]
-            moving  = moving[moving > 2]
-            avg_spd = round(float(moving.mean()), 1) if len(moving) > 0 else None
+            odos    = odo_all[in_seg]
+            if len(odos) >= 2 and elapsed > 0:
+                seg_dist = float(odos[-1] - odos[0])
+                avg_spd  = round(seg_dist / elapsed, 1)
+            else:
+                avg_spd = None
             seg_rows.append({
                 "rider":         rname,
                 "from_gate":     g_from,
@@ -1685,7 +1688,7 @@ with tab5:
 
 with tab6:
     st.subheader("Gate-to-Gate Segment Analysis")
-    st.caption("Avg moving speed (km/h) per leg · legs shared by ≥20 of 32 finishers · hover for rider details")
+    st.caption("Avg speed (km/h) per leg = GPS odometer distance ÷ elapsed time · legs shared by ≥20 of 32 finishers · hover for rider details")
 
     finisher_names_seg = (
         race_df[race_df["status"] == "FINISHED"]
@@ -1703,7 +1706,7 @@ with tab6:
             )
             _pts    = _pr["points"]
             _ts     = pd.to_datetime([p["ts"] for p in _pts])
-            _spd    = np.array([p["speed"] for p in _pts])
+            _odo    = np.array([p["odo"] for p in _pts])
             _visits = (
                 visit_order_df[visit_order_df["name"] == selected_rider]
                 .sort_values("visit_order").reset_index(drop=True)
@@ -1719,9 +1722,11 @@ with tab6:
                 _t_from  = _visits.loc[_i,   "visited_at"]
                 _t_to    = _visits.loc[_i+1, "visited_at"]
                 _elapsed = (_t_to - _t_from).total_seconds() / 3600
-                _moving  = _spd[(_ts >= _t_from) & (_ts <= _t_to)]
-                _moving  = _moving[_moving > 2]
-                _avg     = round(float(_moving.mean()), 1) if len(_moving) > 0 else None
+                _odos    = _odo[(_ts >= _t_from) & (_ts <= _t_to)]
+                if len(_odos) >= 2 and _elapsed > 0:
+                    _avg = round(float(_odos[-1] - _odos[0]) / _elapsed, 1)
+                else:
+                    _avg = None
                 _extra.append({
                     "rider": selected_rider, "from_gate": _g_from, "to_gate": _g_to,
                     "elapsed_hrs": round(_elapsed, 2), "avg_speed_kmh": _avg, "leg": _leg,
