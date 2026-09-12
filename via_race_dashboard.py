@@ -129,8 +129,8 @@ def _seg_km(lat1, lon1, lat2, lon2):
     return 2 * R * np.arcsin(np.sqrt(max(a, 0)))
 
 
-def add_direction_arrows(fig, track, color, spacing_km=150, wing_km=30, legendgroup=None):
-    """Overlay small chevron markers every spacing_km to indicate route direction."""
+def add_direction_arrows(fig, track, color, spacing_km=150, wing_km=12, legendgroup=None):
+    """Overlay small white chevron markers every spacing_km to indicate route direction."""
     t = track.dropna(subset=["lat", "lon"]).reset_index(drop=True)
     if len(t) < 2:
         return
@@ -157,7 +157,7 @@ def add_direction_arrows(fig, track, color, spacing_km=150, wing_km=30, legendgr
     fig.add_trace(go.Scattermap(
         lat=lats, lon=lons,
         mode="lines",
-        line=dict(color=color, width=2),
+        line=dict(color="rgba(255,255,255,0.8)", width=1.5),
         hoverinfo="skip",
         showlegend=False,
         legendgroup=legendgroup,
