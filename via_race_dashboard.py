@@ -1513,7 +1513,7 @@ with tab4:
                 name=f"{rname} ({r_status})",
                 hoverinfo="name",
             ))
-            add_direction_arrows(fig_map, track, color, step=35, feather_km=18)
+            add_direction_arrows(fig_map, track, color, step=35, feather_km=80)
 
         if show_gates:
             fig_map.add_trace(go.Scattermap(
@@ -2118,7 +2118,7 @@ with tab8:
                 ),
                 showlegend=True,
             ))
-            add_direction_arrows(fig_hm, track, color, step=50, feather_km=18)
+            add_direction_arrows(fig_hm, track, color, step=50, feather_km=80)
 
         # Participant tracks (grey, behind finishers)
         first_part = True
@@ -2137,7 +2137,7 @@ with tab8:
                 hovertemplate=f"<b>{name}</b> (participant)<extra></extra>",
                 showlegend=True,
             ))
-            add_direction_arrows(fig_hm, track, "rgba(160,160,160,0.6)", step=50, feather_km=18,
+            add_direction_arrows(fig_hm, track, "rgba(160,160,160,0.6)", step=50, feather_km=80,
                                  legendgroup="participants")
             first_part = False
 
