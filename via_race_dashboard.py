@@ -1357,69 +1357,6 @@ with tab1:
     st.plotly_chart(fig_parts, use_container_width=True)
     st.caption("ℹ️ Madcap.cc indicates that total route distances can be undercounted by ~10%. Please refer to your GPS files for more accurate distances.")
 
-    st.divider()
-    st.subheader("Where Participants Left the Race")
-    st.caption("Last mandatory gate reached by each participant, plotted on the route.")
-
-    dropout_rows = []
-    for _, pr in parts.iterrows():
-        rider_gates_hit = [g for g in gate_cols if pd.notna(pr.get(g)) and pr.get(g) <= RADIUS_M]
-        if not rider_gates_hit:
-            continue
-        lg = rider_gates_hit[-1]
-        gate_info = gates[gates["gate"] == lg]
-        if gate_info.empty:
-            continue
-        dropout_rows.append({
-            "name":      pr["name"],
-            "gates_hit": int(pr["gates_hit"]),
-            "last_gate": GATE_SHORT.get(lg, lg),
-            "lat":       gate_info.iloc[0]["lat"],
-            "lon":       gate_info.iloc[0]["lon"],
-            "dist_km":   pr["total_dist_km"],
-        })
-
-    if dropout_rows:
-        do_df = pd.DataFrame(dropout_rows)
-
-        # Aggregate by gate: count riders, list names
-        gate_groups = (
-            do_df.groupby(["last_gate", "lat", "lon", "gates_hit"])
-            .agg(
-                n_riders=("name", "count"),
-                riders=("name", lambda x: ", ".join(sorted(x))),
-            )
-            .reset_index()
-        )
-
-        fig_do = go.Figure(go.Scattermap(
-            lat=gate_groups["lat"],
-            lon=gate_groups["lon"],
-            mode="markers",
-            marker=dict(
-                size=10 + gate_groups["n_riders"] * 8,
-                color=gate_groups["n_riders"],
-                colorscale="YlOrRd",
-                colorbar=dict(title="Riders dropped", thickness=14, len=0.6),
-                opacity=0.85,
-            ),
-            customdata=gate_groups[["last_gate", "gates_hit", "n_riders", "riders"]].values,
-            hovertemplate=(
-                "<b>%{customdata[0]}</b><br>"
-                "Gate #%{customdata[1]}/19<br>"
-                "Riders dropped: %{customdata[2]}<br>"
-                "%{customdata[3]}"
-                "<extra></extra>"
-            ),
-        ))
-        fig_do.update_layout(
-            map_style="open-street-map",
-            map=dict(center=dict(lat=58, lon=9), zoom=4),
-            height=500,
-            template="plotly_dark",
-            margin=dict(l=0, r=0, t=0, b=0),
-        )
-        st.plotly_chart(fig_do, use_container_width=True)
 
 # ── TAB 2: Rider Profile ──────────────────────────────────────────────────────
 
