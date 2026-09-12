@@ -356,8 +356,18 @@ def build_adventure_df(_raw):
         if len(pts) < 2:
             continue
         total_dist = round(pts[-1]["odo"] - pts[0]["odo"], 1)
-        rows.append({"name": name, "bib": rider["bib"], "status": "ADVENTURE",
-                     "total_dist_km": total_dist})
+        ts     = pd.to_datetime([p["ts"] for p in pts])
+        speeds = np.array([p["speed"] for p in pts])
+        odos   = np.array([p["odo"] for p in pts])
+        dt_sec = np.diff(ts).astype("timedelta64[s]").astype(float)
+        moving = speeds[:-1] > 2
+        ride_hrs  = round(dt_sec[moving].sum() / 3600, 1) if moving.any() else None
+        avg_speed = round(total_dist / ride_hrs, 1) if ride_hrs else None
+        rows.append({
+            "name": name, "bib": rider["bib"], "status": "ADVENTURE",
+            "total_dist_km": total_dist, "ride_time_hrs": ride_hrs,
+            "avg_speed_kmh": avg_speed,
+        })
     return pd.DataFrame(rows)
 
 
@@ -1377,9 +1387,10 @@ with tab2:
 
     # KPI cards
     if _is_adventure:
-        c1, c2 = st.columns(2)
+        c1, c2, c3 = st.columns(3)
         c1.metric("Status", "Adventure")
         c2.metric("Distance", f"{rider_row['total_dist_km']:,.0f} km" if rider_row["total_dist_km"] else "—")
+        c3.metric("Avg Speed", f"{rider_row['avg_speed_kmh']:.1f} km/h" if rider_row.get("avg_speed_kmh") else "—")
     else:
         c1, c2, c3, c4, c5, c6 = st.columns(6)
         c1.metric("Status", rider_row["status"])
