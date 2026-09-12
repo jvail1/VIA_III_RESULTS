@@ -989,6 +989,59 @@ def build_race_animation(_raw, _race_df, interval_hrs=6):
     return steps, rider_interp, t_global_start
 
 
+@st.cache_data
+def build_map_animation(_raw, _race_df, interval_hrs=6, max_pts=75):
+    """GPS track points per finisher, subsampled for animated map rendering."""
+    fin = (
+        _race_df[_race_df["status"] == "FINISHED"]
+        .dropna(subset=["race_start", "race_finish"])
+        .sort_values("total_days")
+        .reset_index(drop=True)
+    )
+    if fin.empty:
+        return [], {}, None
+
+    t_global_start = fin["race_start"].min()
+    t_global_end   = fin["race_finish"].max()
+    steps = pd.date_range(t_global_start, t_global_end, freq=f"{interval_hrs}h")
+
+    rider_tracks = {}
+    for _, row in fin.iterrows():
+        name    = row["name"]
+        t_start = row["race_start"]
+        t_finish= row["race_finish"]
+        try:
+            rider_raw = next(r for r in _raw["participants"]
+                             if f"{r['first_name']} {r['last_name']}" == name)
+        except StopIteration:
+            continue
+        pts    = rider_raw["points"]
+        ts_all = pd.to_datetime([p["ts"] for p in pts])
+        lat_all = np.array([p["lat"] for p in pts], dtype=float)
+        lon_all = np.array([p["lon"] for p in pts], dtype=float)
+
+        mask   = (ts_all >= t_start) & (ts_all <= t_finish)
+        ts_r   = ts_all[mask]
+        lat_r  = lat_all[mask]
+        lon_r  = lon_all[mask]
+        if len(ts_r) == 0:
+            continue
+
+        if len(ts_r) > max_pts:
+            idx   = np.round(np.linspace(0, len(ts_r) - 1, max_pts)).astype(int)
+            ts_r  = ts_r[idx]
+            lat_r = lat_r[idx]
+            lon_r = lon_r[idx]
+
+        rider_tracks[name] = {
+            "ts_ns": ts_r.astype("int64").values,
+            "lat":   lat_r,
+            "lon":   lon_r,
+        }
+
+    return steps, rider_tracks, t_global_start
+
+
 def load_optouts(path="optouts.txt"):
     """Return set of rider names who have opted out of GPS track display."""
     try:
@@ -2972,4 +3025,99 @@ with tab13:
         chart_height = max(500, n_riders * 22 + 250)
         html_str = fig_replay.to_html(include_plotlyjs="cdn", full_html=True)
         st.components.v1.html(html_str, height=chart_height, scrolling=False)
+
+    st.divider()
+    st.subheader("Route Map Replay")
+    st.caption("Each rider's route grows towards the finish · press ▶ Play to animate")
+
+    map_steps, map_tracks, map_t0 = build_map_animation(raw, race_df)
+
+    if map_tracks:
+        import plotly.colors as pc
+
+        map_fin_order = (
+            race_df[race_df["status"] == "FINISHED"]
+            .dropna(subset=["total_days"])
+            .sort_values("total_days")["name"]
+            .tolist()
+        )
+        map_fin_order = [n for n in map_fin_order if n in map_tracks]
+        n_map = len(map_fin_order)
+        map_palette  = pc.sample_colorscale("Turbo", [i / max(n_map - 1, 1) for i in range(n_map)])
+        map_color    = {name: map_palette[i] for i, name in enumerate(map_fin_order)}
+
+        # Initial traces (empty — race hasn't started)
+        map_init_traces = []
+        for name in map_fin_order:
+            map_init_traces.append(go.Scattermap(
+                lat=[], lon=[],
+                mode="lines",
+                line=dict(color=map_color[name], width=2),
+                name=name.split()[-1],
+                hoverinfo="name",
+            ))
+
+        # One frame per time step
+        map_frames = []
+        map_slider_steps = []
+        for si, t in enumerate(map_steps):
+            t_ns = t.value
+            frame_traces = []
+            for name in map_fin_order:
+                trk = map_tracks[name]
+                visible = trk["ts_ns"] <= t_ns
+                frame_traces.append(go.Scattermap(
+                    lat=trk["lat"][visible].tolist(),
+                    lon=trk["lon"][visible].tolist(),
+                    mode="lines",
+                    line=dict(color=map_color[name], width=2),
+                ))
+            elapsed = (t - map_t0).total_seconds() / 86400
+            map_frames.append(go.Frame(
+                data=frame_traces,
+                name=str(si),
+                layout=go.Layout(title_text=f"Day {elapsed:.1f}  ·  {t.strftime('%b %d %H:%M')}"),
+            ))
+            map_slider_steps.append(dict(
+                method="animate",
+                args=[[str(si)], dict(mode="immediate",
+                                      frame=dict(duration=400, redraw=True),
+                                      transition=dict(duration=200))],
+                label=t.strftime("%b %d"),
+            ))
+
+        fig_map_anim = go.Figure(
+            data=map_init_traces,
+            frames=map_frames,
+            layout=go.Layout(
+                title=f"Day 0  ·  {map_steps[0].strftime('%b %d %H:%M')}",
+                map_style="carto-darkmatter",
+                map=dict(center=dict(lat=58, lon=9), zoom=4),
+                height=620,
+                template="plotly_dark",
+                margin=dict(l=0, r=0, t=40, b=60),
+                legend=dict(bgcolor="rgba(20,20,20,0.7)", bordercolor="#444",
+                            borderwidth=1, font=dict(size=9)),
+                updatemenus=[dict(
+                    type="buttons", showactive=False,
+                    x=0.0, y=-0.06, xanchor="left",
+                    buttons=[
+                        dict(label="▶ Play", method="animate",
+                             args=[None, dict(frame=dict(duration=400, redraw=True),
+                                              fromcurrent=True, transition=dict(duration=200))]),
+                        dict(label="⏸ Pause", method="animate",
+                             args=[[None], dict(frame=dict(duration=0, redraw=False),
+                                                mode="immediate")]),
+                    ],
+                )],
+                sliders=[dict(
+                    active=0, x=0.08, len=0.92,
+                    currentvalue=dict(prefix="", font=dict(size=12)),
+                    transition=dict(duration=200),
+                    steps=map_slider_steps,
+                )],
+            ),
+        )
+        map_html = fig_map_anim.to_html(include_plotlyjs="cdn", full_html=True)
+        st.components.v1.html(map_html, height=720, scrolling=False)
 
