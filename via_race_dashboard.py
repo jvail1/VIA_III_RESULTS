@@ -52,6 +52,7 @@ RADIUS_M   = 1000
 STATUS_COLORS = {
     "FINISHED":    "#2ecc71",
     "PARTICIPANT": "#e74c3c",
+    "ADVENTURE":   "#f39c12",
 }
 
 # Distinct colors for multi-rider route map (up to 5 riders)
@@ -342,6 +343,22 @@ def build_race_df(_raw, _gates):
                 df.loc[mask, col] = val
 
     return df, gate_list
+
+
+@st.cache_data
+def build_adventure_df(_raw):
+    rows = []
+    for rider in _raw["participants"]:
+        if rider["variant"] != "Adventure":
+            continue
+        pts  = rider["points"]
+        name = f"{rider['first_name']} {rider['last_name']}"
+        if len(pts) < 2:
+            continue
+        total_dist = round(pts[-1]["odo"] - pts[0]["odo"], 1)
+        rows.append({"name": name, "bib": rider["bib"], "status": "ADVENTURE",
+                     "total_dist_km": total_dist})
+    return pd.DataFrame(rows)
 
 
 GATE_SHORT = {
@@ -1040,6 +1057,7 @@ def load_optouts(path="optouts.txt"):
 raw                = load_raw()
 gates              = load_gates()
 race_df, gate_cols = build_race_df(raw, gates)
+adventure_df       = build_adventure_df(raw)
 visit_order_df     = build_gate_visit_order(raw, gates)
 optouts            = load_optouts()
 
@@ -1047,9 +1065,13 @@ optouts            = load_optouts()
 
 if "status_filter" not in st.session_state:
     st.session_state["status_filter"] = ["FINISHED", "PARTICIPANT"]
+if "show_adventure" not in st.session_state:
+    st.session_state["show_adventure"] = False
 
 _sf0   = st.session_state["status_filter"] or ["FINISHED", "PARTICIPANT"]
 _pool0 = sorted(race_df[race_df["status"].isin(_sf0)]["name"].tolist()) or sorted(race_df["name"].tolist())
+if st.session_state.get("show_adventure"):
+    _pool0 = sorted(_pool0 + adventure_df["name"].tolist())
 _default_rider = next((r for r in ("Adam Bialek", "Jason Vail") if r in _pool0), _pool0[0])
 if "selected_rider" not in st.session_state or st.session_state["selected_rider"] not in _pool0:
     st.session_state["selected_rider"] = _default_rider
@@ -1066,6 +1088,8 @@ with st.sidebar:
     st.caption("Ultima Thule · NL → NO · ~4,000 km")
     st.divider()
     _sb_pool = sorted(race_df[race_df["status"].isin(_sf0)]["name"].tolist()) or sorted(race_df["name"].tolist())
+    if st.session_state.get("show_adventure"):
+        _sb_pool = sorted(_sb_pool + adventure_df["name"].tolist())
     if st.session_state.get("selected_rider") not in _sb_pool:
         st.session_state["selected_rider"] = _sb_pool[0]
     st.selectbox(
@@ -1082,6 +1106,12 @@ with st.sidebar:
     col_a.metric("Riders", len(race_df))
     col_b.metric("Finishers", (race_df["status"] == "FINISHED").sum())
     col_a.metric("Participants", (race_df["status"] == "PARTICIPANT").sum())
+    st.divider()
+    st.checkbox(
+        f"Show Adventure Riders ({len(adventure_df)})",
+        key="show_adventure",
+        help="Adventure riders follow a different route and are excluded from race analysis tabs.",
+    )
 
 _sf          = st.session_state["status_filter"] or ["FINISHED", "PARTICIPANT"]
 filtered_df  = race_df[race_df["status"].isin(_sf)]
@@ -1533,7 +1563,9 @@ with tab4:
 
     map_col1, map_col2 = st.columns([3, 1])
     with map_col2:
-        map_options = sorted(filtered_df["name"].tolist())
+        _race_map_options = sorted(filtered_df["name"].tolist())
+        _adv_map_options  = sorted(adventure_df["name"].tolist()) if st.session_state.get("show_adventure") else []
+        map_options = _race_map_options + _adv_map_options
 
         # Purge stale session state values whenever the options list changes
         # (e.g. user changes the status filter, removing a previously-selected rider)
@@ -1546,7 +1578,7 @@ with tab4:
         map_riders = st.multiselect(
             "Riders to display (max 5)",
             options=map_options,
-            default=[selected_rider] if selected_rider in map_options else map_options[:1],
+            default=[selected_rider] if selected_rider in _race_map_options else _race_map_options[:1],
             key=_MAP_KEY,
             max_selections=5,
         )
@@ -1562,7 +1594,12 @@ with tab4:
             track = get_rider_track(raw, rname)
             if track.empty:
                 continue
-            r_status = race_df[race_df["name"] == rname]["status"].values[0]
+            _rs = race_df[race_df["name"] == rname]["status"]
+            if len(_rs):
+                r_status = _rs.values[0]
+            else:
+                _as = adventure_df[adventure_df["name"] == rname]["status"]
+                r_status = _as.values[0] if len(_as) else "ADVENTURE"
             color    = RIDER_PALETTE[i % len(RIDER_PALETTE)]
 
             if len(track) > max_pts:
