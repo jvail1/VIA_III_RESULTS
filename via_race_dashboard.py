@@ -106,6 +106,45 @@ def first_gate_hit(lats, lons, ts, gate_lat, gate_lon, radius=RADIUS_M):
     return ts[hits[0]] if len(hits) else None
 
 
+def _hex_to_rgb(hex_color):
+    h = hex_color.lstrip("#")
+    return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
+
+
+def _gradient_color(hex_color, t):
+    """Blend hex_color with white: t=0 → very light, t=1 → full color."""
+    r, g, b = _hex_to_rgb(hex_color)
+    r2 = int(r * t + 220 * (1 - t))
+    g2 = int(g * t + 220 * (1 - t))
+    b2 = int(b * t + 220 * (1 - t))
+    return f"rgb({r2},{g2},{b2})"
+
+
+def add_gradient_route(fig, track, hex_color, name, n_segs=15):
+    """Draw a route as gradient-colored segments: light at start → full color at finish."""
+    t = track.dropna(subset=["lat", "lon"]).reset_index(drop=True)
+    if len(t) < 2:
+        return
+    seg_size = max(1, len(t) // n_segs)
+    for i in range(n_segs):
+        start = i * seg_size
+        end   = start + seg_size + 1  # +1 for overlap so no gaps between segments
+        seg   = t.iloc[start:end]
+        if len(seg) < 2:
+            continue
+        frac  = i / max(n_segs - 1, 1)
+        color = _gradient_color(hex_color, 0.15 + 0.85 * frac)
+        fig.add_trace(go.Scattermap(
+            lat=seg["lat"], lon=seg["lon"],
+            mode="lines",
+            line=dict(color=color, width=2.5),
+            name=name,
+            legendgroup=name,
+            showlegend=(i == n_segs - 1),  # only last segment in legend (full color)
+            hoverinfo="name",
+        ))
+
+
 def compute_elev_gain(pts, valid_range=(-100, 2500), step_threshold=5):
     alts = np.array([p["alt"] for p in pts], dtype=float)
     alts[(alts < valid_range[0]) | (alts > valid_range[1])] = np.nan
@@ -1470,15 +1509,9 @@ with tab4:
             if len(track) > max_pts:
                 idx   = np.round(np.linspace(0, len(track) - 1, max_pts)).astype(int)
                 track = track.iloc[idx]
-            track = break_gaps(track)
 
-            fig_map.add_trace(go.Scattermap(
-                lat=track["lat"], lon=track["lon"],
-                mode="lines",
-                line=dict(color=color, width=2.5),
-                name=f"{rname} ({r_status})",
-                hoverinfo="name",
-            ))
+            add_gradient_route(fig_map, track, color,
+                               name=f"{rname} ({r_status})")
 
         if show_gates:
             fig_map.add_trace(go.Scattermap(
