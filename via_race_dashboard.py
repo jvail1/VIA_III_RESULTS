@@ -136,7 +136,7 @@ def _seg_km(lat1, lon1, lat2, lon2):
     return 2 * R * np.arcsin(np.sqrt(max(a, 0)))
 
 
-def add_direction_arrows(fig, track, spacing_km=180, wing_km=10,
+def add_direction_arrows(fig, track, spacing_km=50, wing_km=8,
                          color="#000000"):
     """V-shape chevrons at geo-intervals showing direction of travel."""
     t = track.dropna(subset=["lat", "lon"]).reset_index(drop=True)
