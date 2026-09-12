@@ -1052,6 +1052,54 @@ def load_optouts(path="optouts.txt"):
         return set()
 
 
+@st.cache_data
+def build_replay_data(_raw, _race_df):
+    """Return (DataFrame, max_hours) where DataFrame[hour][rider] = km from start."""
+    starts = _race_df["race_start"].dropna()
+    if starts.empty:
+        return pd.DataFrame(), 0
+    race_epoch = starts.min()
+
+    ends = _race_df["race_finish"].dropna()
+    last_ts = ends.max() if not ends.empty else starts.max() + pd.Timedelta(hours=240)
+    max_hours = max(1, int((last_ts - race_epoch).total_seconds() / 3600) + 1)
+
+    result = {}
+    for _, rider_row in _race_df.iterrows():
+        name    = rider_row["name"]
+        r_start = rider_row["race_start"]
+        if pd.isna(r_start):
+            continue
+
+        pts = next(
+            (r["points"] for r in _raw["participants"]
+             if f"{r['first_name']} {r['last_name']}" == name),
+            []
+        )
+        if len(pts) < 2:
+            continue
+
+        ts_h  = np.array([(pd.Timestamp(p["ts"]) - race_epoch).total_seconds() / 3600
+                           for p in pts])
+        odo   = np.array([p["odo"] for p in pts])
+        order = np.argsort(ts_h)
+        ts_h, odo = ts_h[order], odo[order]
+
+        rider_start_h = (r_start - race_epoch).total_seconds() / 3600
+        odo_at_start  = float(np.interp(rider_start_h, ts_h, odo))
+
+        hours      = np.arange(0, max_hours + 1, dtype=float)
+        odo_interp = np.interp(hours, ts_h, odo, left=odo_at_start, right=odo[-1])
+        km         = (odo_interp - odo_at_start).clip(min=0)
+        km[hours < rider_start_h] = 0.0
+
+        result[name] = km
+
+    if not result:
+        return pd.DataFrame(), 0
+    return pd.DataFrame(result, index=range(max_hours + 1)), max_hours
+
+
 # ── Load data ─────────────────────────────────────────────────────────────────
 
 raw                = load_raw()
@@ -1060,6 +1108,7 @@ race_df, gate_cols = build_race_df(raw, gates)
 adventure_df       = build_adventure_df(raw)
 visit_order_df     = build_gate_visit_order(raw, gates)
 optouts            = load_optouts()
+replay_df, max_replay_hours = build_replay_data(raw, race_df)
 
 # ── Session state defaults ────────────────────────────────────────────────────
 
@@ -1067,6 +1116,12 @@ if "status_filter" not in st.session_state:
     st.session_state["status_filter"] = ["FINISHED", "PARTICIPANT"]
 if "show_adventure" not in st.session_state:
     st.session_state["show_adventure"] = False
+if "replay_t" not in st.session_state:
+    st.session_state["replay_t"] = 0
+if "replay_playing" not in st.session_state:
+    st.session_state["replay_playing"] = False
+if "replay_speed" not in st.session_state:
+    st.session_state["replay_speed"] = 4
 
 _sf0   = st.session_state["status_filter"] or ["FINISHED", "PARTICIPANT"]
 _pool0 = sorted(race_df[race_df["status"].isin(_sf0)]["name"].tolist()) or sorted(race_df["name"].tolist())
@@ -2433,9 +2488,86 @@ with tab9:
         disp = disp[disp["Category"].isin(cat_filter)]
         st.dataframe(disp, hide_index=True, use_container_width=True)
 
+# ── Race Replay fragment ──────────────────────────────────────────────────────
+
+@st.fragment(run_every=1)
+def race_replay_fragment(replay_df, max_hours):
+    playing = st.session_state.get("replay_playing", False)
+    t       = int(st.session_state.get("replay_t", 0))
+    speed   = int(st.session_state.get("replay_speed", 4))
+
+    if playing:
+        t = min(t + speed, max_hours)
+        st.session_state["replay_t"] = t
+        if t >= max_hours:
+            st.session_state["replay_playing"] = False
+
+    ctrl_col, chart_col = st.columns([1, 5])
+
+    with ctrl_col:
+        btn_label = "⏸ Pause" if playing else "▶ Play"
+        if st.button(btn_label, key="replay_play_btn"):
+            st.session_state["replay_playing"] = not playing
+            st.rerun(scope="fragment")
+
+        new_speed = st.selectbox(
+            "Speed (hrs/sec)", [1, 2, 4, 8], index=[1,2,4,8].index(speed),
+            key="replay_speed_sel",
+        )
+        st.session_state["replay_speed"] = new_speed
+
+        new_t = st.slider("Hours into race", 0, max_hours, value=t)
+        if not playing:
+            st.session_state["replay_t"] = new_t
+            t = new_t
+
+        days = t / 24
+        st.metric("Race time", f"Day {days:.1f}  ({t}h)")
+
+    with chart_col:
+        t_idx   = min(t, len(replay_df) - 1)
+        km_at_t = replay_df.iloc[t_idx].dropna()
+        km_at_t = km_at_t[km_at_t > 0].sort_values(ascending=True)
+
+        colors = [
+            STATUS_COLORS.get(
+                race_df[race_df["name"] == n]["status"].values[0]
+                if len(race_df[race_df["name"] == n]) else "PARTICIPANT",
+                "#888888",
+            )
+            for n in km_at_t.index
+        ]
+
+        fig_replay = go.Figure(go.Bar(
+            x=km_at_t.values,
+            y=km_at_t.index,
+            orientation="h",
+            marker_color=colors,
+            hovertemplate="%{y}: %{x:.0f} km<extra></extra>",
+        ))
+        fig_replay.update_layout(
+            title=f"Race Replay — Day {days:.1f}  (Hour {t})",
+            xaxis_title="km traveled from start",
+            height=max(420, len(km_at_t) * 14 + 80),
+            template="plotly_dark",
+            margin=dict(l=10, r=20, t=40, b=40),
+            yaxis=dict(tickfont=dict(size=9)),
+        )
+        st.plotly_chart(fig_replay, use_container_width=True, key=f"replay_{t}")
+
+
 # ── TAB 10: Race Positions ────────────────────────────────────────────────────
 
 with tab10:
+    st.subheader("🎬 Race Replay")
+    st.caption("km traveled from start per rider. Green = finisher · Red = participant. Use slider or ▶ Play to animate.")
+
+    if replay_df.empty:
+        st.info("No replay data available.")
+    else:
+        race_replay_fragment(replay_df, max_replay_hours)
+
+    st.divider()
     st.subheader("Race Positions — F1-style Gate-by-Gate")
     st.caption("Position at each mandatory gate, ranked by first arrival. Lines crossing = position changes.")
 
