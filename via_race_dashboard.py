@@ -432,9 +432,9 @@ def build_segments(_raw, _visit_df, _gates, finisher_names, radius=RADIUS_M):
                 " → " + \
                 df["to_gate"].map(lambda g: GATE_SHORT.get(g, g))
 
-    # Keep only legs shared by ≥20 finishers
+    # Keep only legs shared by more than 5 finishers
     counts = df.groupby(["from_gate", "to_gate"]).size().reset_index(name="n")
-    common = counts[counts["n"] >= 20]
+    common = counts[counts["n"] > 5]
     common_keys = set(zip(common["from_gate"], common["to_gate"]))
     df = df[df.apply(lambda r: (r["from_gate"], r["to_gate"]) in common_keys, axis=1)].copy()
 
@@ -1698,7 +1698,7 @@ with tab5:
 
 with tab6:
     st.subheader("Gate-to-Gate Segment Analysis")
-    st.caption("Avg speed (km/h) per leg = GPS odometer distance ÷ elapsed time · legs shared by ≥20 of 32 finishers · hover for rider details")
+    st.caption("Avg speed (km/h) per leg = GPS odometer distance ÷ elapsed time · legs shared by >5 finishers · hover for rider details")
 
     finisher_names_seg = (
         race_df[race_df["status"] == "FINISHED"]
