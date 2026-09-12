@@ -111,24 +111,30 @@ def _route_bearing(lat1, lon1, lat2, lon2):
     return (np.degrees(np.arctan2(x, y)) + 360) % 360
 
 
-def add_direction_arrows(fig, track, color, step=35, size=11, legendgroup=None):
-    """Overlay unicode directional arrows at regular intervals along a route track."""
+def add_direction_arrows(fig, track, color, step=35, size=10, legendgroup=None):
+    """Overlay directional arrow markers at regular intervals along a route track."""
     t = track.dropna(subset=["lat", "lon"]).reset_index(drop=True)
     if len(t) < 2:
         return
-    _arrows = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
-    lats, lons, texts = [], [], []
+    lats, lons, angles = [], [], []
     for i in range(0, len(t) - 1, step):
         b = _route_bearing(t.loc[i, "lat"], t.loc[i, "lon"],
                            t.loc[i + 1, "lat"], t.loc[i + 1, "lon"])
         lats.append(t.loc[i, "lat"])
         lons.append(t.loc[i, "lon"])
-        texts.append(_arrows[int((b + 22.5) / 45) % 8])
+        angles.append(round(b, 1))
+    if not lats:
+        return
     fig.add_trace(go.Scattermap(
         lat=lats, lon=lons,
-        mode="text",
-        text=texts,
-        textfont=dict(size=size, color=color),
+        mode="markers",
+        marker=dict(
+            symbol="arrow",
+            size=size,
+            color=color,
+            angle=angles,
+            opacity=0.85,
+        ),
         hoverinfo="skip",
         showlegend=False,
         legendgroup=legendgroup,
