@@ -2673,10 +2673,9 @@ with tab11:
                     colorbar=dict(title="Riders", thickness=14, len=0.6),
                     opacity=0.85,
                 ),
-                customdata=shared[["n_riders", "n_stops", "avg_dur_hrs", "riders_str", "nearest_gate"]].values,
+                customdata=shared[["n_riders", "n_stops", "avg_dur_hrs", "nearest_gate"]].values,
                 hovertemplate=(
                     "<b>%{customdata[3]}</b><br>"
-                    "Near: %{customdata[4]}<br>"
                     "Riders: %{customdata[0]}<br>"
                     "Total stops: %{customdata[1]}<br>"
                     "Avg duration: %{customdata[2]:.2f} hrs"
