@@ -1233,33 +1233,57 @@ with tab2:
         else:
             track_plot = track_race.copy()
 
-        track_plot["speed_smooth"] = track_plot["speed"].rolling(8, min_periods=1).mean()
+        track_plot["speed_smooth"] = track_plot["speed"].rolling(8,  min_periods=1).mean()
+        track_plot["speed_trend"]  = track_plot["speed"].rolling(60, min_periods=1).mean()
         track_plot["alt_clean"]    = track_plot["alt"].clip(-100, 2500)
         track_plot["alt_smooth"]   = track_plot["alt_clean"].rolling(8, min_periods=1).mean()
 
-        col_spd, col_alt = st.columns(2)
+        fig_combined = go.Figure()
 
-        with col_spd:
-            fig_spd = px.line(
-                track_plot, x="ts", y="speed_smooth",
-                title="Speed (km/h)",
-                labels={"ts": "", "speed_smooth": "km/h"},
-                template="plotly_dark",
-            )
-            fig_spd.update_traces(line_color="#3498db", line_width=1.5)
-            fig_spd.update_layout(margin=dict(t=40, b=20))
-            st.plotly_chart(fig_spd, use_container_width=True)
+        # Elevation — filled area on secondary y-axis (drawn first so it sits behind)
+        fig_combined.add_trace(go.Scatter(
+            x=track_plot["ts"],
+            y=track_plot["alt_smooth"],
+            name="Elevation",
+            fill="tozeroy",
+            fillcolor="rgba(46,204,113,0.12)",
+            line=dict(color="#2ecc71", width=1),
+            yaxis="y2",
+            hovertemplate="Elev: %{y:.0f} m<extra></extra>",
+        ))
 
-        with col_alt:
-            fig_alt = px.area(
-                track_plot, x="ts", y="alt_smooth",
-                title="Elevation (m)",
-                labels={"ts": "", "alt_smooth": "m"},
-                template="plotly_dark",
-            )
-            fig_alt.update_traces(line_color="#2ecc71", fillcolor="rgba(46,204,113,0.15)")
-            fig_alt.update_layout(margin=dict(t=40, b=20))
-            st.plotly_chart(fig_alt, use_container_width=True)
+        # Speed line
+        fig_combined.add_trace(go.Scatter(
+            x=track_plot["ts"],
+            y=track_plot["speed_smooth"],
+            name="Speed",
+            line=dict(color="#3498db", width=1.5),
+            hovertemplate="Speed: %{y:.1f} km/h<extra></extra>",
+        ))
+
+        # Speed trend line (60-point rolling — smooths short stops and sprints)
+        fig_combined.add_trace(go.Scatter(
+            x=track_plot["ts"],
+            y=track_plot["speed_trend"],
+            name="Speed trend",
+            line=dict(color="#f39c12", width=2.5),
+            hovertemplate="Trend: %{y:.1f} km/h<extra></extra>",
+        ))
+
+        fig_combined.update_layout(
+            title="Speed & Elevation",
+            template="plotly_dark",
+            yaxis=dict(title="Speed (km/h)", side="left"),
+            yaxis2=dict(
+                title="Elevation (m)", side="right",
+                overlaying="y", showgrid=False,
+            ),
+            legend=dict(orientation="h", y=-0.15, x=0.5, xanchor="center"),
+            hovermode="x unified",
+            margin=dict(t=40, b=60),
+            height=320,
+        )
+        st.plotly_chart(fig_combined, use_container_width=True)
 
         # Gate table
         st.subheader("Gate Compliance")
