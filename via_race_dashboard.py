@@ -2695,11 +2695,15 @@ with tab11:
             st.subheader("Shared Locations — Rider List")
             tbl_rows = []
             for _, cr in shared.iterrows():
+                last_names = [r.split()[-1] for r in cr["riders"]]
+                preview    = ", ".join(last_names[:3])
+                if len(last_names) > 3:
+                    preview += f"  +{len(last_names) - 3} more"
                 tbl_rows.append({
                     "Location":       cr["nearest_gate"],
                     "Riders":         cr["n_riders"],
-                    "Avg Stay (hrs)": cr["avg_dur_hrs"],
-                    "Who stopped":    cr["riders_str"],
+                    "Avg Stay (hrs)": round(cr["avg_dur_hrs"], 2),
+                    "Who stopped":    preview,
                 })
             st.dataframe(
                 pd.DataFrame(tbl_rows),
@@ -2709,8 +2713,12 @@ with tab11:
                     "Location":       st.column_config.TextColumn(width="medium"),
                     "Riders":         st.column_config.NumberColumn(width="small"),
                     "Avg Stay (hrs)": st.column_config.NumberColumn(width="small"),
+                    "Who stopped":    st.column_config.TextColumn(width="large"),
                 },
             )
+            with st.expander("Full rider list by location"):
+                for _, cr in shared.iterrows():
+                    st.markdown(f"**{cr['nearest_gate']}** ({cr['n_riders']} riders): {cr['riders_str']}")
         else:
             st.info("No locations with multiple riders found at this clustering radius.")
 
