@@ -2917,15 +2917,9 @@ with tab12:
 
 # ── TAB 13: Race Replay ───────────────────────────────────────────────────────
 
-# Session state for animation controls
-if "replay_slider" not in st.session_state:
-    st.session_state["replay_slider"] = 0
-if "replay_playing" not in st.session_state:
-    st.session_state["replay_playing"] = False
-
 with tab13:
-    st.subheader("Race Replay")
-    st.caption("Cumulative GPS distance per finisher in 6-hour steps")
+    st.subheader("Race Replay — Bar Chart Race")
+    st.caption("Cumulative GPS distance per finisher · 6-hour steps · animation runs entirely in the browser")
 
     anim_steps, anim_interp, anim_t0 = build_race_animation(raw, race_df)
 
@@ -2933,7 +2927,7 @@ with tab13:
         st.info("No animation data available.")
     else:
         import plotly.colors as pc
-        import time as _time
+        import json as _json
 
         fin_order = (
             race_df[race_df["status"] == "FINISHED"]
@@ -2943,95 +2937,97 @@ with tab13:
         )
         fin_order = [n for n in fin_order if n in anim_interp]
         n_riders  = len(fin_order)
-        n_steps   = len(anim_steps)
 
         palette   = pc.sample_colorscale("Turbo", [i / max(n_riders - 1, 1) for i in range(n_riders)])
         color_map = {name: palette[i] for i, name in enumerate(fin_order)}
-        max_dist  = max(v[-1] for v in anim_interp.values()) * 1.05
+        max_dist  = max(v[-1] for v in anim_interp.values())
 
-        map_steps, map_tracks, map_t0 = build_map_animation(raw, race_df)
-        map_fin_order = [n for n in fin_order if n in map_tracks]
-        n_map = len(map_fin_order)
-        map_palette = pc.sample_colorscale("Turbo", [i / max(n_map - 1, 1) for i in range(n_map)])
-        map_color   = {name: map_palette[i] for i, name in enumerate(map_fin_order)}
+        # Pre-compute all frames as JSON for the JS animation
+        frames_data = []
+        for si, t in enumerate(anim_steps):
+            elapsed = (t - anim_t0).total_seconds() / 86400
+            frames_data.append({
+                "label": f"Day {elapsed:.1f}  ·  {t.strftime('%b %d %H:%M')}",
+                "riders": [
+                    {"name": name.split()[-1],
+                     "dist": round(float(anim_interp[name][si]), 1),
+                     "color": color_map[name]}
+                    for name in fin_order
+                ],
+            })
 
-        # ── Controls ─────────────────────────────────────────────────────────
-        ctrl1, ctrl2, ctrl3 = st.columns([1, 1, 8])
-        if ctrl1.button("▶ Play", use_container_width=True):
-            st.session_state["replay_playing"] = True
-            if st.session_state["replay_slider"] >= n_steps - 1:
-                st.session_state["replay_slider"] = 0
-        if ctrl2.button("⏸ Pause", use_container_width=True):
-            st.session_state["replay_playing"] = False
+        bar_height = max(420, n_riders * 22 + 120)
+        html = f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{ background: #111; color: #eee; font-family: sans-serif; padding: 8px; }}
+  #controls {{ display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }}
+  button {{ background: #333; color: #eee; border: 1px solid #555; padding: 5px 14px;
+            cursor: pointer; border-radius: 4px; font-size: 14px; }}
+  button:hover {{ background: #555; }}
+  input[type=range] {{ flex: 1; min-width: 120px; accent-color: #888; }}
+  #time-label {{ font-size: 13px; color: #aaa; white-space: nowrap; }}
+  #chart {{ position: relative; padding: 4px 0; }}
+  .row {{ display: flex; align-items: center; height: 22px; margin: 1px 0; }}
+  .rname {{ width: 110px; min-width: 110px; text-align: right; padding-right: 8px;
+            font-size: 11px; color: #ccc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+  .track {{ flex: 1; background: #222; border-radius: 2px; position: relative; height: 14px; }}
+  .fill {{ height: 14px; border-radius: 2px; position: absolute; left: 0;
+           transition: width 0.45s ease-out; }}
+  .dlabel {{ position: absolute; left: calc(100% + 4px); font-size: 10px;
+             white-space: nowrap; top: 0; line-height: 14px; color: #aaa; }}
+</style>
+</head>
+<body>
+<div id="controls">
+  <button onclick="play()">&#9654; Play</button>
+  <button onclick="pause()">&#9646;&#9646; Pause</button>
+  <input type="range" id="slider" min="0" max="{len(frames_data)-1}" value="0"
+         oninput="goTo(parseInt(this.value))">
+  <span id="time-label"></span>
+</div>
+<div id="chart"></div>
+<script>
+const frames = {_json.dumps(frames_data)};
+const maxDist = {max_dist};
+let current = 0, timer = null;
 
-        # key-only slider — no value= param so session state drives it cleanly
-        step = st.slider(
-            "Time", min_value=0, max_value=n_steps - 1,
-            format="", label_visibility="collapsed",
-            key="replay_slider",
-        )
+function render(fi) {{
+  const f = frames[fi];
+  document.getElementById('slider').value = fi;
+  document.getElementById('time-label').textContent = f.label;
+  const sorted = [...f.riders].sort((a,b) => b.dist - a.dist);
+  document.getElementById('chart').innerHTML = sorted.map(r => `
+    <div class="row">
+      <div class="rname" title="${{r.name}}">${{r.name}}</div>
+      <div class="track">
+        <div class="fill" style="width:${{(r.dist/maxDist*100).toFixed(1)}}%;background:${{r.color}}">
+          <span class="dlabel">${{Math.round(r.dist).toLocaleString()}} km</span>
+        </div>
+      </div>
+    </div>`).join('');
+  current = fi;
+}}
 
-        t_now    = anim_steps[step]
-        elapsed  = (t_now - anim_t0).total_seconds() / 86400
-        st.caption(f"**Day {elapsed:.1f}  ·  {t_now.strftime('%A %b %d %H:%M')}**")
+function play() {{
+  if (timer) clearInterval(timer);
+  if (current >= frames.length - 1) current = 0;
+  timer = setInterval(() => {{
+    if (current >= frames.length - 1) {{ clearInterval(timer); timer = null; return; }}
+    render(current + 1);
+  }}, 500);
+}}
 
-        # ── Bar chart ────────────────────────────────────────────────────────
-        frame_data = sorted(
-            [(name, anim_interp[name][step]) for name in fin_order],
-            key=lambda x: x[1],
-        )
-        fig_bar = go.Figure(go.Bar(
-            x=[round(d[1], 1) for d in frame_data],
-            y=[d[0].split()[-1] for d in frame_data],
-            orientation="h",
-            marker_color=[color_map[d[0]] for d in frame_data],
-            text=[f"{d[1]:,.0f} km" for d in frame_data],
-            textposition="outside",
-            cliponaxis=False,
-        ))
-        fig_bar.update_layout(
-            xaxis=dict(range=[0, max_dist], title="Distance (km)", fixedrange=True),
-            yaxis=dict(tickfont=dict(size=11), fixedrange=True),
-            height=max(420, n_riders * 20 + 80),
-            template="plotly_dark",
-            margin=dict(l=130, r=120, t=10, b=40),
-        )
-        st.plotly_chart(fig_bar, use_container_width=True, config={"displayModeBar": False})
+function pause() {{ if (timer) {{ clearInterval(timer); timer = null; }} }}
+function goTo(fi) {{ pause(); render(fi); }}
 
-        # ── Route map ────────────────────────────────────────────────────────
-        st.subheader("Route Map")
-        t_ns = t_now.value
-        fig_map_r = go.Figure()
-        for name in map_fin_order:
-            trk     = map_tracks[name]
-            visible = trk["ts_ns"] <= t_ns
-            if visible.any():
-                fig_map_r.add_trace(go.Scattermap(
-                    lat=trk["lat"][visible].tolist(),
-                    lon=trk["lon"][visible].tolist(),
-                    mode="lines",
-                    line=dict(color=map_color[name], width=2),
-                    name=name.split()[-1],
-                    hoverinfo="name",
-                ))
-        fig_map_r.update_layout(
-            map_style="carto-darkmatter",
-            map=dict(center=dict(lat=58, lon=9), zoom=4),
-            height=580,
-            template="plotly_dark",
-            margin=dict(l=0, r=0, t=0, b=0),
-            legend=dict(bgcolor="rgba(20,20,20,0.7)", bordercolor="#444",
-                        borderwidth=1, font=dict(size=9)),
-        )
-        st.plotly_chart(fig_map_r, use_container_width=True, config={"displayModeBar": False})
+render(0);
+</script>
+</body>
+</html>"""
 
-        # ── Auto-advance ─────────────────────────────────────────────────────
-        if st.session_state["replay_playing"]:
-            _time.sleep(0.5)
-            next_step = step + 1
-            if next_step >= n_steps:
-                st.session_state["replay_playing"] = False
-            else:
-                st.session_state["replay_slider"] = next_step
-            st.rerun()
+        st.components.v1.html(html, height=bar_height + 60, scrolling=False)
 
