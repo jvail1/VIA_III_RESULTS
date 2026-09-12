@@ -111,41 +111,31 @@ def _route_bearing(lat1, lon1, lat2, lon2):
     return (np.degrees(np.arctan2(x, y)) + 360) % 360
 
 
-def _offset_point(lat, lon, bearing_deg, dist_m):
-    """Return (lat, lon) displaced by dist_m in direction bearing_deg."""
-    R = 6_371_000
-    d = dist_m / R
-    lat_r = np.radians(lat)
-    b_r   = np.radians(bearing_deg)
-    lat2  = np.arcsin(np.sin(lat_r)*np.cos(d) + np.cos(lat_r)*np.sin(d)*np.cos(b_r))
-    lon2  = np.radians(lon) + np.arctan2(
-        np.sin(b_r)*np.sin(d)*np.cos(lat_r),
-        np.cos(d) - np.sin(lat_r)*np.sin(lat2),
-    )
-    return float(np.degrees(lat2)), float(np.degrees(lon2))
 
-
-def add_direction_arrows(fig, track, color, step=35, feather_km=18, legendgroup=None):
-    """Draw V-shaped arrowheads at regular intervals along a route track."""
+def add_direction_arrows(fig, track, color, step=35, size=8, legendgroup=None):
+    """Overlay rotating triangle markers at regular intervals to indicate route direction."""
     t = track.dropna(subset=["lat", "lon"]).reset_index(drop=True)
     if len(t) < 2:
         return
-    all_lats, all_lons = [], []
-    feather_m = feather_km * 1000
+    lats, lons, angles = [], [], []
     for i in range(0, len(t) - 1, step):
-        tip_lat, tip_lon = t.loc[i, "lat"], t.loc[i, "lon"]
-        b = _route_bearing(tip_lat, tip_lon, t.loc[i + 1, "lat"], t.loc[i + 1, "lon"])
-        # Feather lines go backward ±30° from reverse bearing
-        f1_lat, f1_lon = _offset_point(tip_lat, tip_lon, (b + 150) % 360, feather_m)
-        f2_lat, f2_lon = _offset_point(tip_lat, tip_lon, (b - 150) % 360, feather_m)
-        all_lats += [f1_lat, tip_lat, f2_lat, None]
-        all_lons += [f1_lon, tip_lon, f2_lon, None]
-    if not all_lats:
+        b = _route_bearing(t.loc[i, "lat"], t.loc[i, "lon"],
+                           t.loc[i + 1, "lat"], t.loc[i + 1, "lon"])
+        lats.append(t.loc[i, "lat"])
+        lons.append(t.loc[i, "lon"])
+        angles.append(round(b, 1))
+    if not lats:
         return
     fig.add_trace(go.Scattermap(
-        lat=all_lats, lon=all_lons,
-        mode="lines",
-        line=dict(color=color, width=2),
+        lat=lats, lon=lons,
+        mode="markers",
+        marker=dict(
+            symbol="triangle",
+            size=size,
+            color=color,
+            angle=angles,
+            opacity=0.9,
+        ),
         hoverinfo="skip",
         showlegend=False,
         legendgroup=legendgroup,
@@ -1513,7 +1503,7 @@ with tab4:
                 name=f"{rname} ({r_status})",
                 hoverinfo="name",
             ))
-            add_direction_arrows(fig_map, track, color, step=35, feather_km=80)
+            add_direction_arrows(fig_map, track, color, step=35, size=8)
 
         if show_gates:
             fig_map.add_trace(go.Scattermap(
@@ -2118,7 +2108,7 @@ with tab8:
                 ),
                 showlegend=True,
             ))
-            add_direction_arrows(fig_hm, track, color, step=50, feather_km=80)
+            add_direction_arrows(fig_hm, track, color, step=50, size=8)
 
         # Participant tracks (grey, behind finishers)
         first_part = True
@@ -2137,7 +2127,7 @@ with tab8:
                 hovertemplate=f"<b>{name}</b> (participant)<extra></extra>",
                 showlegend=True,
             ))
-            add_direction_arrows(fig_hm, track, "rgba(160,160,160,0.6)", step=50, feather_km=80,
+            add_direction_arrows(fig_hm, track, "rgba(160,160,160,0.6)", step=50, size=8,
                                  legendgroup="participants")
             first_part = False
 
