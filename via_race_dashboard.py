@@ -1813,7 +1813,7 @@ with tab6:
             tickfont=dict(size=11),
         ),
         legend=dict(orientation="h", y=-0.12, x=0.5, xanchor="center"),
-        height=520,
+        height=max(520, len(leg_order) * 32 + 100),
         template="plotly_dark",
         margin=dict(l=180, r=40, t=20, b=60),
     )
