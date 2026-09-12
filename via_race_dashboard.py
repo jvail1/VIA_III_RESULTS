@@ -1130,6 +1130,7 @@ with tab1:
         showlegend=False,
     )
     st.plotly_chart(fig_parts, use_container_width=True)
+    st.caption("ℹ️ Madcap.cc indicates that total route distances can be undercounted by ~10%. Please refer to your GPS files for more accurate distances.")
 
     st.divider()
     st.subheader("Where Participants Left the Race")
@@ -1212,6 +1213,7 @@ with tab2:
     c4.metric("Elevation", f"{rider_row['elev_gain_m']:,.0f} m" if rider_row["elev_gain_m"] else "—")
     c5.metric("Elapsed", f"{rider_row['total_days']:.1f} d" if rider_row["total_days"] else "—")
     c6.metric("Avg Speed", f"{rider_row['avg_speed_kmh']:.1f} km/h" if rider_row["avg_speed_kmh"] else "—")
+    st.caption("ℹ️ Madcap.cc indicates that total route distances can be undercounted by ~10%. Please refer to your GPS files for more accurate distances.")
 
     st.divider()
 
@@ -1839,7 +1841,8 @@ with tab7:
     st.subheader("Route Efficiency — Distance vs. Finish Time")
     st.caption(
         "Each dot is a Race finisher. X = total km ridden · Y = elapsed race time. "
-        "Bottom-left = fastest AND shortest. Colour = finish rank."
+        "Bottom-left = fastest AND shortest. Colour = finish rank. "
+        "ℹ️ Madcap.cc indicates that total route distances can be undercounted by ~10%. Please refer to your GPS files for more accurate distances."
     )
 
     eff_df = (
