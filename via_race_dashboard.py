@@ -1170,6 +1170,12 @@ with st.sidebar:
     st.title("VIA Race III")
     st.caption("Ultima Thule · NL → NO · ~4,000 km")
     st.divider()
+    st.checkbox(
+        f"Include Adventure Riders ({len(adventure_df)})",
+        key="show_adventure",
+        help="Adventure riders follow a different route. When enabled they appear in Rider Profile and Route Map.",
+    )
+    st.divider()
     _sb_pool = sorted(race_df[race_df["status"].isin(_sf0)]["name"].tolist()) or sorted(race_df["name"].tolist())
     if st.session_state.get("show_adventure"):
         _sb_pool = sorted(_sb_pool + adventure_df["name"].tolist())
@@ -1189,12 +1195,6 @@ with st.sidebar:
     col_a.metric("Riders", len(race_df))
     col_b.metric("Finishers", (race_df["status"] == "FINISHED").sum())
     col_a.metric("Participants", (race_df["status"] == "PARTICIPANT").sum())
-    st.divider()
-    st.checkbox(
-        f"Show Adventure Riders ({len(adventure_df)})",
-        key="show_adventure",
-        help="Adventure riders follow a different route and are excluded from race analysis tabs.",
-    )
 
 _sf          = st.session_state["status_filter"] or ["FINISHED", "PARTICIPANT"]
 filtered_df  = race_df[race_df["status"].isin(_sf)]
@@ -1361,6 +1361,11 @@ with tab1:
 # ── TAB 2: Rider Profile ──────────────────────────────────────────────────────
 
 with tab2:
+    if not st.session_state.get("show_adventure") and not adventure_df.empty:
+        st.info(
+            f"Adventure riders are not shown. Enable **Include Adventure Riders** in the sidebar to view their profiles.",
+            icon="🧭",
+        )
     _is_adventure = selected_rider not in race_df["name"].values
     if _is_adventure:
         rider_row = adventure_df[adventure_df["name"] == selected_rider].iloc[0]
@@ -1590,6 +1595,12 @@ with tab3:
 
 with tab4:
     st.subheader("GPS Route Map")
+
+    if not st.session_state.get("show_adventure") and not adventure_df.empty:
+        st.info(
+            f"Adventure riders are not shown. Enable **Include Adventure Riders** in the sidebar to add them to the map.",
+            icon="🧭",
+        )
 
     map_col1, map_col2 = st.columns([3, 1])
     with map_col2:
