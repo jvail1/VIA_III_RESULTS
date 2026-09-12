@@ -2778,6 +2778,8 @@ with tab10:
         st.subheader("Leader at Each Gate")
         leader_rows = []
         for gate in gate_list_pos:
+            if gate == "De Proloog, Amerongen":
+                continue
             col_data = arrivals_df[gate].dropna()
             if col_data.empty:
                 continue
