@@ -109,7 +109,8 @@ gates_hit == 19  AND  t_finish is not None  →  FINISHED
 len(pts) >= 2    AND  gates_hit < 19        →  DNF
 len(pts) < 2                                →  DNS
 ```
-Filter to `variant == "Race"` for the main results table.
+Filter to `variant == "Race"` for the main results table. Adventure riders are loaded
+separately via `build_adventure_df()` and included only when the sidebar toggle is on.
 
 ### Gate ordering rules
 Not all gates have the same ordering constraint:
@@ -136,9 +137,22 @@ then sum only positive diffs `> 5 m` to suppress GPS noise.
 ### Moving speed threshold
 Speed `> 2 km/h` counts as riding time.
 
+### Segment speed methodology
+`odo[-1] - odo[0]` (distance) ÷ elapsed hours — **not** mean of speed readings.
+Mean-of-speeds inflates averages by excluding rest/stop intervals; odo÷elapsed is accurate.
+Same method used in both Segments tab and Climb vs Descend tab.
+
+### Segment threshold
+Legs shared by **more than 5 riders** are included in segment analysis.
+
 ### Plotly version
 **Plotly 7** — use `go.Scattermap` (not `Scattermapbox`), `map_style=`, `map=dict()`
 (not `mapbox_style=`, `mapbox=dict()`).
+
+### Plotly Scattermap symbol constraint
+Scattermap only supports **Maki sprite icons** as symbols — "triangle", "arrow" etc. do
+not render. Only "circle" is guaranteed for per-point color. Directional arrows are
+implemented as geo-coordinate line geometry (V-shape chevrons), not marker symbols.
 
 ---
 
@@ -161,26 +175,56 @@ To add another override, append to `OFFICIAL_FINISHER_OVERRIDES` in the dashboar
 
 **Run:** `streamlit run via_race_dashboard.py --server.port 8501`
 
+**Sidebar controls:**
+- **Include Adventure Riders** checkbox — top of sidebar, unchecked by default. When enabled: adventure riders appear in the Rider selector and Route Map options. Tabs that show it is off: Rider Profile and Route Map display an info callout prompting the user to enable it.
+- Status filter — affects Gate Compliance and Route Map only.
+- Rider selector — respects status filter and adventure toggle; falls back to Adam Bialek → Jason Vail → first available.
+- Summary KPI counts (total riders / finishers / participants).
+- `via-race.png` hero image (from `assets/gate-photos/`).
+
 **Tabs:**
 
 | Tab | Contents |
 |-----|----------|
-| 🏆 Leaderboard | Stacked bar (riding vs rest), sorted by elapsed race time, hover for full metrics. Always shows finishers only — unaffected by status filter. |
-| 🚴 Rider Profile | KPI cards, speed + elevation time-series (clipped to race window), gate compliance table |
+| 🏆 Leaderboard | Stacked bar (riding vs rest time), sorted by elapsed race time. Finishers only. |
+| 🚴 Rider Profile | KPI cards, combined speed + elevation time-series (clipped to race window), gate compliance table. Adventure riders show Status / Distance / Avg Speed KPIs and speed+elevation chart only (no gate table). |
 | ✅ Gate Compliance | Heatmap matrix — all Race riders × 19 gates. Respects status filter. |
-| 🗺️ Route Map | GPS tracks (up to 10 riders) + mandatory gate markers, `open-street-map` tiles. Rider list respects status filter. |
-| 📋 Gate Order | Per-rider gate sequence table with leg times and type badges (🔵 Ordered / 🟡 Refuge / ⚪ Free), consensus route table, stop × gate popularity heatmap, all-finisher visit order comparison heatmap. Always finishers only. |
-| ⚡ Segments | Gate-to-gate speed analysis (11 common legs shared by ≥20 finishers). Strip chart + leg summary table. Always finishers only. |
-| ↩️ Gate Revisits | Categorised gate revisit analysis (finishers only). Three categories: 🔩 Structural (road topology forces out-and-back: Suleskard/Dalsnibba/Lysebotn), 🔄 Strategic loop (≥1 other gate collected between visits), ⚠️ Detour/error (no gates collected between visits). Field-wide summary metrics, per-rider stacked bar chart, filterable detail table. |
+| 🗺️ Route Map | GPS tracks for up to 5 riders (distinct `RIDER_PALETTE` colors) + mandatory gate markers. V-shape direction chevrons every 50 km (8 km wings, solid black, width 2) — geo-fixed, scale with map zoom. Adventure riders available when toggle is on but not in default selection. |
+| 📋 Gate Order | Per-rider gate sequence with leg times and type badges. Consensus route table. Stop × gate popularity heatmap. All-finisher visit order comparison heatmap. Finishers only. |
+| ⚡ Segments | Gate-to-gate speed analysis for legs shared by >5 riders. Strip chart + leg summary table + **Top 5 per leg** leaderboard. Finishers only. Chart height is dynamic (32px per row). |
+| 📐 Route Efficiency | Distance efficiency, rest/ride balance, pace comparison. All finishers. |
+| 🌍 Route Heatmap | Density heatmap of all GPS tracks. No direction arrows (route map only). |
+| ↩️ Gate Revisits | Categorised revisit analysis: 🔩 Structural / 🔄 Strategic loop / ⚠️ Detour. Finishers only. |
+| 🏁 Race Positions | **Race Replay** (top): `@st.fragment(run_every=1)` animates hourly positions. Composite rank = gates_hit × 10,000 + km_traveled (gates dominate, km is tiebreaker). Bar color = YlGn by gate count. Play/Pause + speed selector (1/2/4/8 hrs per sec) + time slider. Below: F1-style gate-by-gate position chart + **Leader at Each Gate** table (start gate excluded). |
+| 💤 Rest Locations | Clustered rest stop map (600 m radius). Table truncates to 3 last names + "+N more". Full rider list in expander. Map hover shows location + count + avg duration (no name list). |
+| ⛰️ Climb vs Descend | Average speed climbing vs descending per rider. Uses odo÷elapsed method. |
 
-**Sidebar controls:**
-- Status filter — with `help=` tooltip explaining which tabs it affects (Gate Compliance + Route Map only; Leaderboard/Segments/Gate Order are always finishers-only)
-- Rider selector — respects the status filter (draws list from filtered pool); falls back to Adam Bialek → Jason Vail → first available. Drives Rider Profile, Gate Order per-rider view, and Route Map default. Also has `help=` tooltip.
-- Summary KPI counts (total / finishers / DNF / DNS)
-- via-race.png hero image (from assets/gate-photos/)
+---
 
-**Known gotcha:** The Route Map multiselect uses `key="map_riders_select"` with session-state
-pre-cleaning to avoid `StreamlitDefaultNotInOptionsError` when the status filter changes.
+## Adventure riders
+
+- `variant == "Adventure"` in the JSON — 42 riders on a different route.
+- Loaded via `build_adventure_df()` — computes total distance, ride time, avg speed.
+- `STATUS_COLORS["ADVENTURE"] = "#f39c12"` (amber).
+- Excluded from all race analysis tabs (gate compliance, segments, leaderboard, etc.).
+- Appear in Rider Profile and Route Map when sidebar toggle is enabled.
+- `get_rider_track()` works for adventure riders (searches all participants by name).
+
+---
+
+## Race Replay — technical notes
+
+- `build_replay_data()` interpolates each rider's km-traveled at each integer hour using `np.interp` on odo values, normalised to their personal race start.
+- `build_gates_replay_data()` counts gates hit per rider per hour using `arrivals_df` elapsed times. Start gate (De Proloog) and finish gate (Volda) are **excluded** — only the 17 intermediate gates count toward race progress.
+- `@st.fragment(run_every=1)` re-renders the fragment every second independently of the full page — this is the only reliable animation approach in Streamlit (Plotly animation frames do not fire in the Streamlit iframe sandbox).
+- Slider uses no `key=` (ephemeral) to avoid session-state conflicts with the auto-increment.
+
+---
+
+## Distance disclaimer
+
+All distance displays include the caption:
+> *"The Madcap.cc tracker may undercount total distance by ~10%. For more accurate figures, consult your personal GPS device or head unit data."*
 
 ---
 
@@ -201,6 +245,6 @@ Race started: **2026-07-24 ~05:30 UTC** at De Proloog, Amerongen (NL)
 
 ## Sharing / deployment
 
-Deployed on **Streamlit Community Cloud** — auto-deploys from `main` branch of the GitHub repo (`jvail1/VIA_III_ULTIMA_THULE`). Push to `main` to trigger a redeploy (~30–60 s).
+Deployed on **Streamlit Community Cloud** — auto-deploys from `main` branch of the GitHub repo (`jvail1/VIA_III_RESULTS`). Push to `main` to trigger a redeploy (~30–60 s).
 
 **Privacy note:** The export contains full GPS tracks + full names for 104 real people (European riders — GDPR applies). The app is password-protected via `st.secrets["APP_PASSWORD"]`.
