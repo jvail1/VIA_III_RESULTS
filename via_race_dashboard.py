@@ -111,6 +111,65 @@ def _hex_to_rgb(hex_color):
     return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
 
 
+def _route_bearing(lat1, lon1, lat2, lon2):
+    dlon = np.radians(lon2 - lon1)
+    la1, la2 = np.radians(lat1), np.radians(lat2)
+    x = np.sin(dlon) * np.cos(la2)
+    y = np.cos(la1) * np.sin(la2) - np.sin(la1) * np.cos(la2) * np.cos(dlon)
+    return (np.degrees(np.arctan2(x, y)) + 360) % 360
+
+
+def _geo_destination(lat, lon, bearing_deg, dist_km):
+    R = 6371.0
+    d = dist_km / R
+    lat_r, lon_r, b = np.radians(lat), np.radians(lon), np.radians(bearing_deg)
+    lat2 = np.arcsin(np.sin(lat_r) * np.cos(d) + np.cos(lat_r) * np.sin(d) * np.cos(b))
+    lon2 = lon_r + np.arctan2(np.sin(b) * np.sin(d) * np.cos(lat_r),
+                               np.cos(d) - np.sin(lat_r) * np.sin(lat2))
+    return np.degrees(lat2), np.degrees(lon2)
+
+
+def _seg_km(lat1, lon1, lat2, lon2):
+    R = 6371.0
+    dlat, dlon = np.radians(lat2 - lat1), np.radians(lon2 - lon1)
+    a = np.sin(dlat/2)**2 + np.cos(np.radians(lat1)) * np.cos(np.radians(lat2)) * np.sin(dlon/2)**2
+    return 2 * R * np.arcsin(np.sqrt(max(a, 0)))
+
+
+def add_direction_arrows(fig, track, spacing_km=180, wing_km=22,
+                         color="rgba(26,35,126,0.75)"):
+    """V-shape chevrons at geo-intervals showing direction of travel."""
+    t = track.dropna(subset=["lat", "lon"]).reset_index(drop=True)
+    if len(t) < 2:
+        return
+    lats, lons = [], []
+    cum_dist, next_at = 0.0, spacing_km * 0.4
+    for i in range(len(t) - 1):
+        seg = _seg_km(t.loc[i, "lat"], t.loc[i, "lon"],
+                      t.loc[i+1, "lat"], t.loc[i+1, "lon"])
+        if seg == 0:
+            continue
+        cum_dist += seg
+        if cum_dist >= next_at:
+            b = _route_bearing(t.loc[i, "lat"], t.loc[i, "lon"],
+                               t.loc[i+1, "lat"], t.loc[i+1, "lon"])
+            tip_lat, tip_lon = t.loc[i, "lat"], t.loc[i, "lon"]
+            l_lat, l_lon = _geo_destination(tip_lat, tip_lon, (b + 150) % 360, wing_km)
+            r_lat, r_lon = _geo_destination(tip_lat, tip_lon, (b - 150) % 360, wing_km)
+            lats += [l_lat, tip_lat, r_lat, None]
+            lons += [l_lon, tip_lon, r_lon, None]
+            next_at = cum_dist + spacing_km
+    if not lats:
+        return
+    fig.add_trace(go.Scattermap(
+        lat=lats, lon=lons,
+        mode="lines",
+        line=dict(color=color, width=1.5),
+        hoverinfo="skip",
+        showlegend=False,
+    ))
+
+
 def _gradient_color(hex_color, t):
     """Blend hex_color with white: t=0 → very light, t=1 → full color."""
     r, g, b = _hex_to_rgb(hex_color)
@@ -1510,8 +1569,15 @@ with tab4:
                 idx   = np.round(np.linspace(0, len(track) - 1, max_pts)).astype(int)
                 track = track.iloc[idx]
 
-            add_gradient_route(fig_map, track, color,
-                               name=f"{rname} ({r_status})")
+            track_plot = break_gaps(track)
+            fig_map.add_trace(go.Scattermap(
+                lat=track_plot["lat"], lon=track_plot["lon"],
+                mode="lines",
+                line=dict(color=color, width=2.5),
+                name=f"{rname} ({r_status})",
+                hoverinfo="name",
+            ))
+            add_direction_arrows(fig_map, track)
 
         if show_gates:
             fig_map.add_trace(go.Scattermap(
