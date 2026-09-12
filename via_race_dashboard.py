@@ -928,120 +928,6 @@ def build_climb_descend(_raw, finisher_names, _race_df):
     return pd.DataFrame(rows)
 
 
-@st.cache_data
-def build_race_animation(_raw, _race_df, interval_hrs=6):
-    """Interpolate each finisher's cumulative distance at regular time steps."""
-    fin = (
-        _race_df[_race_df["status"] == "FINISHED"]
-        .dropna(subset=["race_start", "race_finish"])
-        .sort_values("total_days")
-        .reset_index(drop=True)
-    )
-    if fin.empty:
-        return [], {}, None
-
-    t_global_start = fin["race_start"].min()
-    t_global_end   = fin["race_finish"].max()
-    steps = pd.date_range(t_global_start, t_global_end, freq=f"{interval_hrs}h")
-
-    rider_interp = {}
-    for _, row in fin.iterrows():
-        name     = row["name"]
-        t_start  = row["race_start"]
-        t_finish = row["race_finish"]
-        try:
-            rider_raw = next(r for r in _raw["participants"]
-                             if f"{r['first_name']} {r['last_name']}" == name)
-        except StopIteration:
-            continue
-        pts    = rider_raw["points"]
-        ts_all = pd.to_datetime([p["ts"] for p in pts])
-        odo_all = np.array([p["odo"] for p in pts], dtype=float)
-
-        mask   = (ts_all >= t_start) & (ts_all <= t_finish)
-        ts_r   = ts_all[mask]
-        odo_r  = odo_all[mask]
-        if len(ts_r) == 0:
-            rider_interp[name] = np.zeros(len(steps))
-            continue
-
-        odo_base = float(odo_r.iloc[0]) if hasattr(odo_r, "iloc") else float(odo_r[0])
-        dist_r   = odo_r - odo_base
-        ts_ns    = ts_r.astype("int64").values
-        dist_v   = dist_r.values if hasattr(dist_r, "values") else dist_r
-
-        dists = np.zeros(len(steps))
-        for i, t in enumerate(steps):
-            t_ns = t.value
-            if t_ns <= ts_ns[0]:
-                dists[i] = 0.0
-            elif t_ns >= ts_ns[-1]:
-                dists[i] = float(dist_v[-1])
-            else:
-                idx = int(np.searchsorted(ts_ns, t_ns))
-                t0, t1 = ts_ns[idx - 1], ts_ns[idx]
-                d0, d1 = float(dist_v[idx - 1]), float(dist_v[idx])
-                frac = (t_ns - t0) / max(t1 - t0, 1)
-                dists[i] = d0 + frac * (d1 - d0)
-
-        rider_interp[name] = dists
-
-    return steps, rider_interp, t_global_start
-
-
-@st.cache_data
-def build_map_animation(_raw, _race_df, interval_hrs=6, max_pts=75):
-    """GPS track points per finisher, subsampled for animated map rendering."""
-    fin = (
-        _race_df[_race_df["status"] == "FINISHED"]
-        .dropna(subset=["race_start", "race_finish"])
-        .sort_values("total_days")
-        .reset_index(drop=True)
-    )
-    if fin.empty:
-        return [], {}, None
-
-    t_global_start = fin["race_start"].min()
-    t_global_end   = fin["race_finish"].max()
-    steps = pd.date_range(t_global_start, t_global_end, freq=f"{interval_hrs}h")
-
-    rider_tracks = {}
-    for _, row in fin.iterrows():
-        name    = row["name"]
-        t_start = row["race_start"]
-        t_finish= row["race_finish"]
-        try:
-            rider_raw = next(r for r in _raw["participants"]
-                             if f"{r['first_name']} {r['last_name']}" == name)
-        except StopIteration:
-            continue
-        pts    = rider_raw["points"]
-        ts_all = pd.to_datetime([p["ts"] for p in pts])
-        lat_all = np.array([p["lat"] for p in pts], dtype=float)
-        lon_all = np.array([p["lon"] for p in pts], dtype=float)
-
-        mask   = (ts_all >= t_start) & (ts_all <= t_finish)
-        ts_r   = ts_all[mask]
-        lat_r  = lat_all[mask]
-        lon_r  = lon_all[mask]
-        if len(ts_r) == 0:
-            continue
-
-        if len(ts_r) > max_pts:
-            idx   = np.round(np.linspace(0, len(ts_r) - 1, max_pts)).astype(int)
-            ts_r  = ts_r[idx]
-            lat_r = lat_r[idx]
-            lon_r = lon_r[idx]
-
-        rider_tracks[name] = {
-            "ts_ns": ts_r.astype("int64").values,
-            "lat":   lat_r,
-            "lon":   lon_r,
-        }
-
-    return steps, rider_tracks, t_global_start
-
-
 def load_optouts(path="optouts.txt"):
     """Return set of rider names who have opted out of GPS track display."""
     try:
@@ -1108,7 +994,7 @@ arrivals_all     = build_gate_arrivals(raw, gates, all_rider_names)
 
 # ── Tabs ──────────────────────────────────────────────────────────────────────
 
-tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12, tab13 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12 = st.tabs([
     "🏆 Leaderboard",
     "🚴 Rider Profile",
     "✅ Gate Compliance",
@@ -1121,7 +1007,6 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12, tab13
     "🏁 Race Positions",
     "💤 Rest Locations",
     "⛰️ Climb vs Descend",
-    "▶️ Race Replay",
 ])
 
 # ── TAB 1: Leaderboard ────────────────────────────────────────────────────────
@@ -2915,119 +2800,4 @@ with tab12:
             )
             st.plotly_chart(fig_desc, use_container_width=True)
 
-# ── TAB 13: Race Replay ───────────────────────────────────────────────────────
-
-with tab13:
-    st.subheader("Race Replay — Bar Chart Race")
-    st.caption("Cumulative GPS distance per finisher · 6-hour steps · animation runs entirely in the browser")
-
-    anim_steps, anim_interp, anim_t0 = build_race_animation(raw, race_df)
-
-    if not anim_interp or len(anim_steps) == 0:
-        st.info("No animation data available.")
-    else:
-        import plotly.colors as pc
-        import json as _json
-
-        fin_order = (
-            race_df[race_df["status"] == "FINISHED"]
-            .dropna(subset=["total_days"])
-            .sort_values("total_days")["name"]
-            .tolist()
-        )
-        fin_order = [n for n in fin_order if n in anim_interp]
-        n_riders  = len(fin_order)
-
-        palette   = pc.sample_colorscale("Turbo", [i / max(n_riders - 1, 1) for i in range(n_riders)])
-        color_map = {name: palette[i] for i, name in enumerate(fin_order)}
-        max_dist  = max(v[-1] for v in anim_interp.values())
-
-        # Pre-compute all frames as JSON for the JS animation
-        frames_data = []
-        for si, t in enumerate(anim_steps):
-            elapsed = (t - anim_t0).total_seconds() / 86400
-            frames_data.append({
-                "label": f"Day {elapsed:.1f}  ·  {t.strftime('%b %d %H:%M')}",
-                "riders": [
-                    {"name": name.split()[-1],
-                     "dist": round(float(anim_interp[name][si]), 1),
-                     "color": color_map[name]}
-                    for name in fin_order
-                ],
-            })
-
-        bar_height = max(420, n_riders * 22 + 120)
-        html = f"""<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-  body {{ background: #111; color: #eee; font-family: sans-serif; padding: 8px; }}
-  #controls {{ display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }}
-  button {{ background: #333; color: #eee; border: 1px solid #555; padding: 5px 14px;
-            cursor: pointer; border-radius: 4px; font-size: 14px; }}
-  button:hover {{ background: #555; }}
-  input[type=range] {{ flex: 1; min-width: 120px; accent-color: #888; }}
-  #time-label {{ font-size: 13px; color: #aaa; white-space: nowrap; }}
-  #chart {{ position: relative; padding: 4px 0; }}
-  .row {{ display: flex; align-items: center; height: 22px; margin: 1px 0; }}
-  .rname {{ width: 110px; min-width: 110px; text-align: right; padding-right: 8px;
-            font-size: 11px; color: #ccc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-  .track {{ flex: 1; background: #222; border-radius: 2px; position: relative; height: 14px; }}
-  .fill {{ height: 14px; border-radius: 2px; position: absolute; left: 0;
-           transition: width 0.45s ease-out; }}
-  .dlabel {{ position: absolute; left: calc(100% + 4px); font-size: 10px;
-             white-space: nowrap; top: 0; line-height: 14px; color: #aaa; }}
-</style>
-</head>
-<body>
-<div id="controls">
-  <button onclick="play()">&#9654; Play</button>
-  <button onclick="pause()">&#9646;&#9646; Pause</button>
-  <input type="range" id="slider" min="0" max="{len(frames_data)-1}" value="0"
-         oninput="goTo(parseInt(this.value))">
-  <span id="time-label"></span>
-</div>
-<div id="chart"></div>
-<script>
-const frames = {_json.dumps(frames_data)};
-const maxDist = {max_dist};
-let current = 0, timer = null;
-
-function render(fi) {{
-  const f = frames[fi];
-  document.getElementById('slider').value = fi;
-  document.getElementById('time-label').textContent = f.label;
-  const sorted = [...f.riders].sort((a,b) => b.dist - a.dist);
-  document.getElementById('chart').innerHTML = sorted.map(r => `
-    <div class="row">
-      <div class="rname" title="${{r.name}}">${{r.name}}</div>
-      <div class="track">
-        <div class="fill" style="width:${{(r.dist/maxDist*100).toFixed(1)}}%;background:${{r.color}}">
-          <span class="dlabel">${{Math.round(r.dist).toLocaleString()}} km</span>
-        </div>
-      </div>
-    </div>`).join('');
-  current = fi;
-}}
-
-function play() {{
-  if (timer) clearInterval(timer);
-  if (current >= frames.length - 1) current = 0;
-  timer = setInterval(() => {{
-    if (current >= frames.length - 1) {{ clearInterval(timer); timer = null; return; }}
-    render(current + 1);
-  }}, 500);
-}}
-
-function pause() {{ if (timer) {{ clearInterval(timer); timer = null; }} }}
-function goTo(fi) {{ pause(); render(fi); }}
-
-render(0);
-</script>
-</body>
-</html>"""
-
-        st.components.v1.html(html, height=bar_height + 60, scrolling=False)
 
