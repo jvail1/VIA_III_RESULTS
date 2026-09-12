@@ -1815,6 +1815,24 @@ with tab6:
     tbl["Median (km/h)"] = tbl["Median (km/h)"].round(1)
     st.dataframe(tbl, hide_index=True, use_container_width=True)
 
+    # ── Top 5 per leg ─────────────────────────────────────────────────────────
+    st.subheader("Top 5 Per Leg")
+    _leg_idx = {l: i for i, l in enumerate(leg_order)}
+    top5 = (
+        df_segs.dropna(subset=["avg_speed_kmh"])
+        .sort_values(["leg", "avg_speed_kmh"], ascending=[True, False])
+        .copy()
+    )
+    top5["rank"] = top5.groupby("leg").cumcount() + 1
+    top5 = top5[top5["rank"] <= 5].copy()
+    top5["_leg_idx"] = top5["leg"].map(_leg_idx)
+    top5 = top5.sort_values(["_leg_idx", "rank"]).drop(columns="_leg_idx")
+    top5_disp = top5[["leg", "rank", "rider", "avg_speed_kmh", "elapsed_hrs"]].copy()
+    top5_disp.columns = ["Leg", "Rank", "Rider", "Avg Speed (km/h)", "Elapsed (h)"]
+    top5_disp["Avg Speed (km/h)"] = top5_disp["Avg Speed (km/h)"].round(1)
+    top5_disp["Elapsed (h)"] = top5_disp["Elapsed (h)"].round(2)
+    st.dataframe(top5_disp, hide_index=True, use_container_width=True)
+
 # ── TAB 7: Route Efficiency ───────────────────────────────────────────────────
 
 with tab7:
