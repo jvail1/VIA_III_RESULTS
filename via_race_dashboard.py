@@ -1693,7 +1693,7 @@ with tab4:
             fig_map.add_trace(go.Scattermap(
                 lat=adv_route["lat"], lon=adv_route["lon"],
                 mode="lines",
-                line=dict(color=STATUS_COLORS["ADVENTURE"], width=1.5, dash="dot"),
+                line=dict(color=STATUS_COLORS["ADVENTURE"], width=1.5),
                 name="Adventure Route (planned)",
                 hoverinfo="name",
                 opacity=0.7,
