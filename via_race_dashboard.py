@@ -928,6 +928,67 @@ def build_climb_descend(_raw, finisher_names, _race_df):
     return pd.DataFrame(rows)
 
 
+@st.cache_data
+def build_race_animation(_raw, _race_df, interval_hrs=6):
+    """Interpolate each finisher's cumulative distance at regular time steps."""
+    fin = (
+        _race_df[_race_df["status"] == "FINISHED"]
+        .dropna(subset=["race_start", "race_finish"])
+        .sort_values("total_days")
+        .reset_index(drop=True)
+    )
+    if fin.empty:
+        return [], {}, None
+
+    t_global_start = fin["race_start"].min()
+    t_global_end   = fin["race_finish"].max()
+    steps = pd.date_range(t_global_start, t_global_end, freq=f"{interval_hrs}h")
+
+    rider_interp = {}
+    for _, row in fin.iterrows():
+        name     = row["name"]
+        t_start  = row["race_start"]
+        t_finish = row["race_finish"]
+        try:
+            rider_raw = next(r for r in _raw["participants"]
+                             if f"{r['first_name']} {r['last_name']}" == name)
+        except StopIteration:
+            continue
+        pts    = rider_raw["points"]
+        ts_all = pd.to_datetime([p["ts"] for p in pts])
+        odo_all = np.array([p["odo"] for p in pts], dtype=float)
+
+        mask   = (ts_all >= t_start) & (ts_all <= t_finish)
+        ts_r   = ts_all[mask]
+        odo_r  = odo_all[mask]
+        if len(ts_r) == 0:
+            rider_interp[name] = np.zeros(len(steps))
+            continue
+
+        odo_base = float(odo_r.iloc[0]) if hasattr(odo_r, "iloc") else float(odo_r[0])
+        dist_r   = odo_r - odo_base
+        ts_ns    = ts_r.astype("int64").values
+        dist_v   = dist_r.values if hasattr(dist_r, "values") else dist_r
+
+        dists = np.zeros(len(steps))
+        for i, t in enumerate(steps):
+            t_ns = t.value
+            if t_ns <= ts_ns[0]:
+                dists[i] = 0.0
+            elif t_ns >= ts_ns[-1]:
+                dists[i] = float(dist_v[-1])
+            else:
+                idx = int(np.searchsorted(ts_ns, t_ns))
+                t0, t1 = ts_ns[idx - 1], ts_ns[idx]
+                d0, d1 = float(dist_v[idx - 1]), float(dist_v[idx])
+                frac = (t_ns - t0) / max(t1 - t0, 1)
+                dists[i] = d0 + frac * (d1 - d0)
+
+        rider_interp[name] = dists
+
+    return steps, rider_interp, t_global_start
+
+
 def load_optouts(path="optouts.txt"):
     """Return set of rider names who have opted out of GPS track display."""
     try:
@@ -994,7 +1055,7 @@ arrivals_all     = build_gate_arrivals(raw, gates, all_rider_names)
 
 # ── Tabs ──────────────────────────────────────────────────────────────────────
 
-tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12, tab13 = st.tabs([
     "🏆 Leaderboard",
     "🚴 Rider Profile",
     "✅ Gate Compliance",
@@ -1007,6 +1068,7 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12 = st.t
     "🏁 Race Positions",
     "💤 Rest Locations",
     "⛰️ Climb vs Descend",
+    "▶️ Race Replay",
 ])
 
 # ── TAB 1: Leaderboard ────────────────────────────────────────────────────────
@@ -2800,4 +2862,112 @@ with tab12:
             )
             st.plotly_chart(fig_desc, use_container_width=True)
 
+# ── TAB 13: Race Replay ───────────────────────────────────────────────────────
+
+with tab13:
+    st.subheader("Race Replay — Distance Covered Over Time")
+    st.caption("Cumulative GPS odometer distance per finisher · 6-hour steps · press ▶ Play to animate")
+
+    anim_steps, anim_interp, anim_t0 = build_race_animation(raw, race_df)
+
+    if not anim_interp:
+        st.info("No animation data available.")
+    else:
+        import plotly.colors as pc
+
+        # Assign a consistent color to each rider by final finish rank
+        fin_order = (
+            race_df[race_df["status"] == "FINISHED"]
+            .dropna(subset=["total_days"])
+            .sort_values("total_days")["name"]
+            .tolist()
+        )
+        # Only include riders we have animation data for
+        fin_order = [n for n in fin_order if n in anim_interp]
+        n_riders  = len(fin_order)
+
+        palette   = pc.sample_colorscale("Turbo", [i / max(n_riders - 1, 1) for i in range(n_riders)])
+        color_map = {name: palette[i] for i, name in enumerate(fin_order)}
+
+        max_dist = max(v[-1] for v in anim_interp.values()) * 1.05
+
+        def _frame(step_idx):
+            t = anim_steps[step_idx]
+            frame_data = sorted(
+                [(name, anim_interp[name][step_idx]) for name in fin_order],
+                key=lambda x: x[1],
+            )
+            names  = [d[0].split()[-1] for d in frame_data]
+            dists  = [round(d[1], 1) for d in frame_data]
+            colors = [color_map[d[0]] for d in frame_data]
+            elapsed = (t - anim_t0).total_seconds() / 86400
+            return names, dists, colors, elapsed, t
+
+        # Initial frame
+        y0, x0, c0, e0, _ = _frame(0)
+
+        frames = []
+        slider_steps = []
+        for si in range(len(anim_steps)):
+            yn, xn, cn, en, tn = _frame(si)
+            frames.append(go.Frame(
+                data=[go.Bar(
+                    x=xn, y=yn, orientation="h",
+                    marker_color=cn,
+                    text=[f"{d:,.0f} km" for d in xn],
+                    textposition="outside",
+                    cliponaxis=False,
+                )],
+                layout=go.Layout(
+                    title_text=f"Day {en:.1f}  ·  {tn.strftime('%b %d %H:%M')}",
+                    yaxis=dict(categoryorder="array", categoryarray=yn),
+                ),
+                name=str(si),
+            ))
+            slider_steps.append(dict(
+                method="animate",
+                args=[[str(si)], dict(mode="immediate", frame=dict(duration=400, redraw=True),
+                                      transition=dict(duration=200))],
+                label=tn.strftime("%b %d"),
+            ))
+
+        fig_replay = go.Figure(
+            data=[go.Bar(
+                x=x0, y=y0, orientation="h",
+                marker_color=c0,
+                text=[f"{d:,.0f} km" for d in x0],
+                textposition="outside",
+                cliponaxis=False,
+            )],
+            frames=frames,
+            layout=go.Layout(
+                title=f"Day {e0:.1f}  ·  {anim_steps[0].strftime('%b %d %H:%M')}",
+                xaxis=dict(range=[0, max_dist], title="Distance (km)", fixedrange=True),
+                yaxis=dict(categoryorder="array", categoryarray=y0, tickfont=dict(size=11)),
+                height=max(500, n_riders * 22 + 120),
+                template="plotly_dark",
+                margin=dict(l=130, r=120, t=50, b=60),
+                updatemenus=[dict(
+                    type="buttons",
+                    showactive=False,
+                    x=0.0, y=-0.06, xanchor="left",
+                    buttons=[
+                        dict(label="▶ Play", method="animate",
+                             args=[None, dict(frame=dict(duration=400, redraw=True),
+                                              fromcurrent=True, transition=dict(duration=200))]),
+                        dict(label="⏸ Pause", method="animate",
+                             args=[[None], dict(frame=dict(duration=0, redraw=False),
+                                                mode="immediate")]),
+                    ],
+                )],
+                sliders=[dict(
+                    active=0,
+                    x=0.08, len=0.92,
+                    currentvalue=dict(prefix="", font=dict(size=12)),
+                    transition=dict(duration=200),
+                    steps=slider_steps,
+                )],
+            ),
+        )
+        st.plotly_chart(fig_replay, use_container_width=True)
 
