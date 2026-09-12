@@ -2929,7 +2929,7 @@ with tab13:
 
     anim_steps, anim_interp, anim_t0 = build_race_animation(raw, race_df)
 
-    if not anim_interp or not anim_steps:
+    if not anim_interp or len(anim_steps) == 0:
         st.info("No animation data available.")
     else:
         import plotly.colors as pc
