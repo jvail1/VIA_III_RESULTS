@@ -54,6 +54,9 @@ STATUS_COLORS = {
     "PARTICIPANT": "#e74c3c",
 }
 
+# Distinct colors for multi-rider route map (up to 5 riders)
+RIDER_PALETTE = ["#e74c3c", "#3498db", "#f39c12", "#9b59b6", "#1abc9c"]
+
 # Riders confirmed as official finishers by race organisers, overriding gate check.
 # Values are column overrides applied after build_race_df().
 OFFICIAL_FINISHER_OVERRIDES = {
@@ -1443,11 +1446,11 @@ with tab4:
                 st.session_state[_MAP_KEY] = clean
 
         map_riders = st.multiselect(
-            "Riders to display (max 10)",
+            "Riders to display (max 5)",
             options=map_options,
             default=[selected_rider] if selected_rider in map_options else map_options[:1],
             key=_MAP_KEY,
-            max_selections=10,
+            max_selections=5,
         )
         show_gates = st.toggle("Show mandatory gates", value=True)
         max_pts    = st.slider("Track resolution (points per rider)", 100, 500, 250, step=50)
@@ -1455,14 +1458,14 @@ with tab4:
     with map_col1:
         fig_map = go.Figure()
 
-        for rname in map_riders:
+        for i, rname in enumerate(map_riders):
             if rname in optouts:
                 continue
             track = get_rider_track(raw, rname)
             if track.empty:
                 continue
             r_status = race_df[race_df["name"] == rname]["status"].values[0]
-            color    = STATUS_COLORS.get(r_status, "#aaaaaa")
+            color    = RIDER_PALETTE[i % len(RIDER_PALETTE)]
 
             if len(track) > max_pts:
                 idx   = np.round(np.linspace(0, len(track) - 1, max_pts)).astype(int)
@@ -1472,7 +1475,7 @@ with tab4:
             fig_map.add_trace(go.Scattermap(
                 lat=track["lat"], lon=track["lon"],
                 mode="lines",
-                line=dict(color=color, width=2),
+                line=dict(color=color, width=2.5),
                 name=f"{rname} ({r_status})",
                 hoverinfo="name",
             ))
