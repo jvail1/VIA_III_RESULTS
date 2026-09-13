@@ -1233,7 +1233,7 @@ gates_replay_df  = build_gates_replay_data(arrivals_all, race_df, max_replay_hou
 
 # ── Tabs ──────────────────────────────────────────────────────────────────────
 
-tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11 = st.tabs([
     "🏆 Leaderboard",
     "🚴 Rider Profile",
     "✅ Gate Compliance",
@@ -1242,7 +1242,6 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12 = st.t
     "⚡ Segments",
     "📐 Route Efficiency",
     "🌍 Route Heatmap",
-    "↩️ Gate Revisits",
     "🏁 Race Positions",
     "💤 Rest Locations",
     "⛰️ Climb vs Descend",
@@ -2403,110 +2402,6 @@ with tab8:
         f"double-click a legend entry to isolate that rider's route"
     )
 
-# ── TAB 9: Gate Revisits ──────────────────────────────────────────────────────
-
-with tab9:
-    st.subheader("Gate Revisits — Backtracking & Loop Analysis")
-    st.caption(
-        "Analysis of every instance where a finisher entered a gate's 1 km radius more than once. "
-        "Classified into three categories based on road topology and gates collected between visits."
-    )
-
-    with st.expander("Category definitions", expanded=False):
-        st.markdown(
-            "**🔩 Structural** — Gates where road topology forces an out-and-back: "
-            "Suleskard (dead-end spur to Lysebotn), Dalsnibba (dead-end toll road above Geiranger), "
-            "and Lysebotn (fjord-bottom dead end). All finishers must do these.\n\n"
-            "**🔄 Strategic loop** — The rider visited ≥ 1 other gate between the two passes. "
-            "A deliberate circuit to collect multiple gates efficiently."
-        )
-
-    finisher_names_set = set(
-        race_df[race_df["status"] == "FINISHED"]["name"].tolist()
-    )
-    revisit_df = build_revisit_analysis(raw, gates, finisher_names_set)
-
-    if revisit_df.empty:
-        st.info("No gate revisits found among finishers.")
-    else:
-        # ── Field-wide summary callout ────────────────────────────────────────
-        total_structural = revisit_df[revisit_df["category"] == "structural"]["extra_km"].sum()
-        total_loop       = revisit_df[revisit_df["category"] == "strategic_loop"]["extra_km"].sum()
-
-        mc1, mc2 = st.columns(2)
-        mc1.metric("🔩 Structural km (all riders)", f"{total_structural:,.0f} km",
-                   help="Road topology forces this — not avoidable")
-        mc2.metric("🔄 Strategic loop km (all riders)", f"{total_loop:,.0f} km",
-                   help="Deliberate loops to collect multiple gates")
-
-        st.divider()
-
-        # ── Per-rider stacked bar ─────────────────────────────────────────────
-        cat_pivot = (
-            revisit_df.groupby(["rider", "category"])["extra_km"]
-            .sum()
-            .unstack(fill_value=0)
-        )
-        for col in ("structural", "strategic_loop"):
-            if col not in cat_pivot.columns:
-                cat_pivot[col] = 0
-
-        cat_pivot["total"] = cat_pivot[["structural", "strategic_loop"]].sum(axis=1)
-        cat_pivot = cat_pivot.sort_values("total", ascending=True)
-
-        fig_rev = go.Figure()
-        for col, label, color in [
-            ("structural",    "🔩 Structural",     "#5d6d7e"),
-            ("strategic_loop","🔄 Strategic loop", "#3498db"),
-        ]:
-            fig_rev.add_trace(go.Bar(
-                y=cat_pivot.index,
-                x=cat_pivot[col],
-                orientation="h",
-                name=label,
-                marker_color=color,
-                hovertemplate=f"{label}: %{{x:.0f}} km<extra></extra>",
-            ))
-
-        fig_rev.update_layout(
-            barmode="stack",
-            xaxis_title="Extra km from revisits",
-            height=max(350, len(cat_pivot) * 26 + 80),
-            template="plotly_dark",
-            legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.1),
-            margin=dict(l=200, r=40, t=10, b=60),
-        )
-        st.plotly_chart(fig_rev, use_container_width=True)
-
-        st.divider()
-
-        # ── Detail table ──────────────────────────────────────────────────────
-        st.subheader("Revisit Incidents")
-
-        CAT_LABELS = {
-            "structural":    "🔩 Structural",
-            "strategic_loop": "🔄 Strategic loop",
-        }
-
-        disp = revisit_df[[
-            "rider", "gate_short", "visits", "extra_km", "category", "n_gates_between", "gates_between"
-        ]].copy()
-        disp["category"] = disp["category"].map(CAT_LABELS)
-        disp = disp.sort_values(["category", "extra_km"], ascending=[True, False])
-        disp.columns = [
-            "Rider", "Gate", "Visits", "Extra km", "Category",
-            "Gates between visits", "Gates (names)",
-        ]
-
-        cat_filter = st.multiselect(
-            "Filter by category",
-            options=list(CAT_LABELS.values()),
-            default=list(CAT_LABELS.values()),
-            key="revisit_cat_filter",
-        )
-        disp = disp[disp["Category"].isin(cat_filter)]
-        st.dataframe(disp, hide_index=True, use_container_width=True)
-
 # ── Race Replay fragment ──────────────────────────────────────────────────────
 
 @st.fragment(run_every=1)
@@ -2600,9 +2495,9 @@ def race_replay_fragment(replay_df, gates_replay_df, max_hours):
         st.plotly_chart(fig_replay, use_container_width=True, key=f"replay_{t}")
 
 
-# ── TAB 10: Race Positions ────────────────────────────────────────────────────
+# ── TAB 9: Race Positions ─────────────────────────────────────────────────────
 
-with tab10:
+with tab9:
     st.subheader("🎬 Race Replay")
     st.caption("Sorted by gates hit (primary) then km traveled (tiebreaker). Bar color = gates hit (yellow → green). Label shows gate count. Hover for details.")
 
@@ -2793,9 +2688,9 @@ with tab10:
                 },
             )
 
-# ── TAB 11: Rest Locations ────────────────────────────────────────────────────
+# ── TAB 10: Rest Locations ────────────────────────────────────────────────────
 
-with tab11:
+with tab10:
     st.subheader("Rest Locations — Where Riders Stopped")
     st.caption("Stops where speed < 2 km/h for >= 45 minutes, clipped to race window. Includes all riders.")
 
@@ -2960,9 +2855,9 @@ with tab11:
         top20_disp["Lon"]              = top20_disp["Lon"].round(4)
         st.dataframe(top20_disp, hide_index=True, use_container_width=True)
 
-# ── TAB 12: Climb vs Descend ──────────────────────────────────────────────────
+# ── TAB 11: Climb vs Descend ──────────────────────────────────────────────────
 
-with tab12:
+with tab11:
     st.subheader("Climb vs Descend Speed — All Riders")
     st.caption(
         "Avg speed = GPS odometer distance ÷ elapsed time for climbing vs descending intervals. "
