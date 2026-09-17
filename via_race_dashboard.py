@@ -2324,7 +2324,7 @@ with tab8:
 # ── Race Replay fragment ──────────────────────────────────────────────────────
 
 @st.fragment(run_every=1)
-def race_replay_fragment(replay_df, gates_replay_df, max_hours):
+def race_replay_fragment(replay_df, gates_replay_df, max_hours, fixed_order):
     playing = st.session_state.get("replay_playing", False)
     t       = int(st.session_state.get("replay_t", 0))
     speed   = int(st.session_state.get("replay_speed", 4))
@@ -2363,20 +2363,15 @@ def race_replay_fragment(replay_df, gates_replay_df, max_hours):
         km_at_t    = replay_df.iloc[t_idx].dropna()
         gates_at_t = gates_replay_df.iloc[t_idx] if not gates_replay_df.empty else pd.Series(dtype=float)
 
-        # Only show riders who have started
-        active = km_at_t[km_at_t > 0].index
-        if len(active) == 0:
+        if km_at_t.sum() == 0:
             st.info("No riders have started yet at this point in the race.")
             return
 
-        # Composite score: gates dominate, km breaks ties within same gate count
-        scores = pd.Series(
-            {n: gates_at_t.get(n, 0) * 10_000 + km_at_t[n] for n in active}
-        ).sort_values(ascending=True)  # ascending so leader ends up at top of chart
-
-        names      = scores.index.tolist()
-        km_vals    = [km_at_t[n] for n in names]
-        gate_vals  = [int(gates_at_t.get(n, 0)) for n in names]
+        # Use fixed_order for y-axis so bars only grow/shrink — no positional jumping.
+        # Unstarted riders show 0 km and appear at their fixed position.
+        names     = fixed_order
+        km_vals   = [float(km_at_t.get(n, 0)) for n in names]
+        gate_vals = [int(gates_at_t.get(n, 0)) for n in names]
 
         # Color bars by gates hit (YlGn: few gates = yellow, many = dark green)
         import plotly.colors as _pc
@@ -2404,26 +2399,30 @@ def race_replay_fragment(replay_df, gates_replay_df, max_hours):
             customdata=hover,
         ))
         fig_replay.update_layout(
-            title=f"Race Replay — Day {days:.1f}  (Hour {t}) · sorted by gates then km",
+            title=f"Race Replay — Day {days:.1f}  (Hour {t})",
             xaxis_title="km traveled from start",
             height=max(420, len(names) * 14 + 80),
             template="plotly_dark",
             margin=dict(l=10, r=20, t=40, b=40),
             yaxis=dict(tickfont=dict(size=9)),
         )
-        st.plotly_chart(fig_replay, use_container_width=True, key=f"replay_{t}")
+        st.plotly_chart(fig_replay, use_container_width=True, key="replay_chart")
 
 
 # ── TAB 9: Race Positions ─────────────────────────────────────────────────────
 
 with tab9:
     st.subheader("🎬 Race Replay")
-    st.caption("Sorted by gates hit (primary) then km traveled (tiebreaker). Bar color = gates hit (yellow → green). Label shows gate count. Hover for details.")
+    st.caption("Riders fixed in final-finish order (leader at top). Bar color = gates hit (yellow → green). Label shows gate count. Hover for details.")
 
     if replay_df.empty:
         st.info("No replay data available.")
     else:
-        race_replay_fragment(replay_df, gates_replay_df, max_replay_hours)
+        # Fixed y-axis order: sort by final km ascending so leader sits at top.
+        # Passed into the fragment so the order never changes between frames.
+        final_km     = replay_df.iloc[-1]
+        fixed_order  = final_km.sort_values(ascending=True).index.tolist()
+        race_replay_fragment(replay_df, gates_replay_df, max_replay_hours, fixed_order)
 
     st.divider()
     st.subheader("Race Positions — F1-style Gate-by-Gate")
