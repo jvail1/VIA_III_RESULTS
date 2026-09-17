@@ -1051,22 +1051,15 @@ def build_climb_descend(_raw, finisher_names, _race_df):
 
         climb_dist = odo_diff[moving & (elev_diff > 0)].sum()
         climb_time = dt_hrs[moving & (elev_diff > 0)].sum()
-        desc_dist  = odo_diff[moving & (elev_diff < 0)].sum()
-        desc_time  = dt_hrs[moving & (elev_diff < 0)].sum()
 
-        if climb_dist <= 0 or climb_time <= 0 or desc_dist <= 0 or desc_time <= 0:
+        if climb_dist <= 0 or climb_time <= 0:
             continue
 
-        avg_climb   = round(climb_dist / climb_time,  2)
-        avg_descend = round(desc_dist  / desc_time,   2)
-
         rows.append({
-            "name":            name,
-            "avg_climb_kmh":   avg_climb,
-            "avg_descend_kmh": avg_descend,
-            "climb_ratio":     round(avg_climb / avg_descend, 3) if avg_descend > 0 else None,
-            "rank":            rank_map.get(name),
-            "status":          _race_df.loc[_race_df["name"] == name, "status"].iloc[0],
+            "name":          name,
+            "avg_climb_kmh": round(climb_dist / climb_time, 2),
+            "rank":          rank_map.get(name),
+            "status":        _race_df.loc[_race_df["name"] == name, "status"].iloc[0],
         })
 
     return pd.DataFrame(rows)
@@ -1247,7 +1240,7 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11 = st.tabs([
     "🌍 Route Heatmap",
     "🏁 Race Positions",
     "💤 Rest Locations",
-    "⛰️ Climb vs Descend",
+    "⛰️ Climbing Speed",
 ])
 
 # ── TAB 1: Leaderboard ────────────────────────────────────────────────────────
@@ -2858,175 +2851,45 @@ with tab10:
         top20_disp["Lon"]              = top20_disp["Lon"].round(4)
         st.dataframe(top20_disp, hide_index=True, use_container_width=True)
 
-# ── TAB 11: Climb vs Descend ──────────────────────────────────────────────────
+# ── TAB 11: Climbing Speed ────────────────────────────────────────────────────
 
 with tab11:
-    st.subheader("Climb vs Descend Speed — All Riders")
+    st.subheader("Climbing Speed — All Finishers")
     st.caption(
-        "Avg speed = GPS odometer distance ÷ elapsed time for climbing vs descending intervals. "
+        "Avg speed = GPS odometer distance ÷ elapsed time for climbing intervals. "
         "Altitude smoothed with 21-point rolling median (~35 min) before classifying direction. "
-        "Climbing = net gain between smoothed points · Descending = net loss · Moving = speed > 2 km/h. "
-        "Participants shown as grey markers."
+        "Climbing = net gain between smoothed points · Moving = speed > 2 km/h."
     )
 
     cd_df = build_climb_descend(raw, all_rider_names, race_df)
 
     if cd_df.empty:
-        st.info("No climb/descend data available.")
+        st.info("No climbing speed data available.")
     else:
-        # ── Scatter plot ──────────────────────────────────────────────────────
-        cd_fin   = cd_df[cd_df["status"] == "FINISHED"].sort_values("rank").reset_index(drop=True)
-        cd_parts = cd_df[cd_df["status"] == "PARTICIPANT"].reset_index(drop=True)
+        cd_fin = cd_df[cd_df["status"] == "FINISHED"].sort_values("avg_climb_kmh").reset_index(drop=True)
 
-        fig_cd = go.Figure()
-
-        # Reference diagonal (x=y)
-        xy_min = min(cd_df["avg_climb_kmh"].min(), cd_df["avg_descend_kmh"].min()) * 0.95
-        xy_max = max(cd_df["avg_climb_kmh"].max(), cd_df["avg_descend_kmh"].max()) * 1.05
-        fig_cd.add_trace(go.Scatter(
-            x=[xy_min, xy_max],
-            y=[xy_min, xy_max],
-            mode="lines",
-            line=dict(color="rgba(255,255,255,0.25)", dash="dot", width=1.5),
-            showlegend=False,
-            hoverinfo="skip",
-        ))
-        fig_cd.add_annotation(
-            x=xy_max * 0.97, y=xy_max * 0.97,
-            text="Equal climb/descend speed",
-            showarrow=False,
-            font=dict(color="rgba(200,200,200,0.6)", size=10),
-            xanchor="right",
-        )
-
-        # Participants (grey, behind finishers)
-        if not cd_parts.empty:
-            fig_cd.add_trace(go.Scatter(
-                x=cd_parts["avg_climb_kmh"],
-                y=cd_parts["avg_descend_kmh"],
-                mode="markers+text",
-                name="Participants",
-                text=cd_parts["name"].apply(lambda n: n.split()[-1]),
-                textposition="top center",
-                textfont=dict(size=8, color="rgba(150,150,150,0.7)"),
-                marker=dict(
-                    color="#888888",
-                    size=8,
-                    symbol="circle-open",
-                    line=dict(width=1.5, color="#888888"),
-                ),
-                customdata=cd_parts[["name", "avg_climb_kmh", "avg_descend_kmh", "climb_ratio"]].values,
-                hovertemplate=(
-                    "<b>%{customdata[0]}</b> (participant)<br>"
-                    "Avg climb speed: %{customdata[1]:.2f} km/h<br>"
-                    "Avg descend speed: %{customdata[2]:.2f} km/h<br>"
-                    "Climb/descend ratio: %{customdata[3]:.3f}"
-                    "<extra></extra>"
-                ),
-            ))
-
-        # Finishers (colored by rank)
-        fig_cd.add_trace(go.Scatter(
+        fig_climb = go.Figure(go.Bar(
+            y=cd_fin["name"].apply(lambda n: n.split()[-1] + f" (#{int(cd_fin.loc[cd_fin['name']==n,'rank'].iloc[0])})"),
             x=cd_fin["avg_climb_kmh"],
-            y=cd_fin["avg_descend_kmh"],
-            mode="markers+text",
-            name="Finishers",
-            text=cd_fin["name"].apply(lambda n: n.split()[-1]),
-            textposition="top center",
-            textfont=dict(size=8, color="rgba(200,200,200,0.7)"),
+            orientation="h",
             marker=dict(
                 color=cd_fin["rank"],
                 colorscale="RdYlGn_r",
-                size=12,
                 colorbar=dict(title="Finish Rank", thickness=14, len=0.6),
-                line=dict(width=1, color="rgba(255,255,255,0.3)"),
             ),
-            customdata=cd_fin[["name", "rank", "avg_climb_kmh", "avg_descend_kmh", "climb_ratio"]].values,
+            customdata=cd_fin[["name", "rank", "avg_climb_kmh"]].values,
             hovertemplate=(
-                "<b>%{customdata[0]}</b><br>"
-                "Finish rank: #%{customdata[1]}<br>"
-                "Avg climb speed: %{customdata[2]:.2f} km/h<br>"
-                "Avg descend speed: %{customdata[3]:.2f} km/h<br>"
-                "Climb/descend ratio: %{customdata[4]:.3f}"
+                "<b>%{customdata[0]}</b> · Finish rank #%{customdata[1]}<br>"
+                "Avg climb speed: %{customdata[2]:.2f} km/h"
                 "<extra></extra>"
             ),
-            showlegend=True,
         ))
-
-        fig_cd.add_annotation(
-            x=xy_min + (xy_max - xy_min) * 0.05,
-            y=xy_max * 0.98,
-            text="Faster descenders (above line)",
-            showarrow=False,
-            font=dict(color="rgba(100,180,255,0.6)", size=9),
-            xanchor="left",
-        )
-        fig_cd.add_annotation(
-            x=xy_max * 0.98,
-            y=xy_min + (xy_max - xy_min) * 0.05,
-            text="Faster climbers (below line)",
-            showarrow=False,
-            font=dict(color="rgba(100,255,150,0.6)", size=9),
-            xanchor="right",
-        )
-
-        fig_cd.update_layout(
-            xaxis=dict(title="Avg Climb Speed (km/h)"),
-            yaxis=dict(title="Avg Descend Speed (km/h)"),
-            height=500,
+        fig_climb.update_layout(
+            xaxis_title="Avg Climb Speed (km/h)",
+            height=max(400, len(cd_fin) * 22),
             template="plotly_dark",
-            margin=dict(l=60, r=100, t=20, b=60),
+            margin=dict(l=160, r=100, t=20, b=50),
         )
-        st.plotly_chart(fig_cd, use_container_width=True)
-
-        # ── Side-by-side bar charts ───────────────────────────────────────────
-        bar_top = 15
-        col_climb, col_desc = st.columns(2)
-
-        with col_climb:
-            top_climb = cd_fin.nlargest(bar_top, "avg_climb_kmh").sort_values("avg_climb_kmh")
-            fig_climb = go.Figure(go.Bar(
-                y=top_climb["name"].apply(lambda n: n.split()[-1] + f" (#{int(top_climb.loc[top_climb['name']==n,'rank'].iloc[0])})"),
-                x=top_climb["avg_climb_kmh"],
-                orientation="h",
-                marker_color="#3498db",
-                customdata=top_climb[["name", "rank", "avg_climb_kmh"]].values,
-                hovertemplate=(
-                    "<b>%{customdata[0]}</b> · Rank #%{customdata[1]}<br>"
-                    "Avg climb speed: %{customdata[2]:.2f} km/h"
-                    "<extra></extra>"
-                ),
-            ))
-            fig_climb.update_layout(
-                title=f"Top {bar_top} — Climb Speed",
-                xaxis_title="Avg Climb Speed (km/h)",
-                height=450,
-                template="plotly_dark",
-                margin=dict(l=130, r=20, t=50, b=40),
-            )
-            st.plotly_chart(fig_climb, use_container_width=True)
-
-        with col_desc:
-            top_desc = cd_fin.nlargest(bar_top, "avg_descend_kmh").sort_values("avg_descend_kmh")
-            fig_desc = go.Figure(go.Bar(
-                y=top_desc["name"].apply(lambda n: n.split()[-1] + f" (#{int(top_desc.loc[top_desc['name']==n,'rank'].iloc[0])})"),
-                x=top_desc["avg_descend_kmh"],
-                orientation="h",
-                marker_color="#3498db",
-                customdata=top_desc[["name", "rank", "avg_descend_kmh"]].values,
-                hovertemplate=(
-                    "<b>%{customdata[0]}</b> · Rank #%{customdata[1]}<br>"
-                    "Avg descend speed: %{customdata[2]:.2f} km/h"
-                    "<extra></extra>"
-                ),
-            ))
-            fig_desc.update_layout(
-                title=f"Top {bar_top} — Descend Speed",
-                xaxis_title="Avg Descend Speed (km/h)",
-                height=450,
-                template="plotly_dark",
-                margin=dict(l=130, r=20, t=50, b=40),
-            )
-            st.plotly_chart(fig_desc, use_container_width=True)
+        st.plotly_chart(fig_climb, use_container_width=True)
 
 
