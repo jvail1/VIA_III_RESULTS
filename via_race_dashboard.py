@@ -1047,6 +1047,12 @@ def build_climb_descend(_raw, finisher_names, _race_df):
         odo_diff  = np.diff(odos)
         dt_hrs    = np.diff(ts_vals).astype("timedelta64[s]").astype(float) / 3600
 
+        # Cap odo_diff at GPS-speed-implied distance (15% margin).
+        # When the tracker goes offline it accumulates odo internally and dumps
+        # it into the next ping, inflating distance for whichever terrain class
+        # that segment lands in.
+        odo_diff = np.minimum(odo_diff, spd_pairs * dt_hrs * 1.15)
+
         moving = spd_pairs > 2
 
         climb_dist = odo_diff[moving & (elev_diff > 0)].sum()
