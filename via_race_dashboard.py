@@ -988,88 +988,6 @@ def cluster_rest_stops(rest_df, radius_m=600, gates_df=None):
     return pd.DataFrame(rows).sort_values("n_riders", ascending=False).reset_index(drop=True)
 
 
-@st.cache_data
-def build_climb_descend(_raw, finisher_names, _race_df):
-    """
-    For each finisher, compute average speed on climbing vs descending segments.
-    Returns DataFrame: name, avg_climb_kmh, avg_descend_kmh, climb_ratio, rank.
-    """
-    finisher_rank = (
-        _race_df[_race_df["status"] == "FINISHED"]
-        .dropna(subset=["total_days"])
-        .sort_values("total_days")
-        .reset_index(drop=True)
-    )
-    finisher_rank["rank"] = range(1, len(finisher_rank) + 1)
-    rank_map = dict(zip(finisher_rank["name"], finisher_rank["rank"]))
-
-    rows = []
-    for rider in _raw["participants"]:
-        if rider["variant"] != "Race":
-            continue
-        name = f"{rider['first_name']} {rider['last_name']}"
-        if name not in finisher_names:
-            continue
-        pts = rider["points"]
-        if len(pts) < 2:
-            continue
-
-        rider_row = _race_df[_race_df["name"] == name]
-        if rider_row.empty:
-            continue
-        t_start  = rider_row.iloc[0]["race_start"]
-        t_finish = rider_row.iloc[0]["race_finish"]
-
-        df_pts = pd.DataFrame(pts)
-        df_pts["ts"] = pd.to_datetime(df_pts["ts"])
-        df_pts = df_pts.sort_values("ts").reset_index(drop=True)
-
-        if pd.notna(t_start) and pd.notna(t_finish):
-            df_pts = df_pts[(df_pts["ts"] >= t_start) & (df_pts["ts"] <= t_finish)].reset_index(drop=True)
-        elif pd.notna(t_start):
-            df_pts = df_pts[df_pts["ts"] >= t_start].reset_index(drop=True)
-
-        if len(df_pts) < 2:
-            continue
-
-        alts = df_pts["alt"].values.astype(float)
-        alts = np.where((alts < -100) | (alts > 2500), np.nan, alts)
-        alts = pd.Series(alts).ffill().bfill()
-        # Rolling median over 21 points (~35 min at 5-min GPS intervals) removes
-        # altitude noise (std ~50m/point) that otherwise swamps the 2m threshold.
-        alts = alts.rolling(21, center=True, min_periods=1).median().values
-
-        speeds    = df_pts["speed"].values
-        odos      = df_pts["odo"].values.astype(float)
-        ts_vals   = df_pts["ts"].values
-        elev_diff = np.diff(alts)
-        spd_pairs = speeds[:-1]
-        odo_diff  = np.diff(odos)
-        dt_hrs    = np.diff(ts_vals).astype("timedelta64[s]").astype(float) / 3600
-
-        # Cap odo_diff at GPS-speed-implied distance (15% margin).
-        # When the tracker goes offline it accumulates odo internally and dumps
-        # it into the next ping, inflating distance for whichever terrain class
-        # that segment lands in.
-        odo_diff = np.minimum(odo_diff, spd_pairs * dt_hrs * 1.15)
-
-        moving = spd_pairs > 2
-
-        climb_dist = odo_diff[moving & (elev_diff > 0)].sum()
-        climb_time = dt_hrs[moving & (elev_diff > 0)].sum()
-
-        if climb_dist <= 0 or climb_time <= 0:
-            continue
-
-        rows.append({
-            "name":          name,
-            "avg_climb_kmh": round(climb_dist / climb_time, 2),
-            "rank":          rank_map.get(name),
-            "status":        _race_df.loc[_race_df["name"] == name, "status"].iloc[0],
-        })
-
-    return pd.DataFrame(rows)
-
 
 def load_optouts(path="optouts.txt"):
     """Return set of rider names who have opted out of GPS track display."""
@@ -1235,7 +1153,7 @@ gates_replay_df  = build_gates_replay_data(arrivals_all, race_df, max_replay_hou
 
 # ── Tabs ──────────────────────────────────────────────────────────────────────
 
-tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10 = st.tabs([
     "🏆 Leaderboard",
     "🚴 Rider Profile",
     "✅ Gate Compliance",
@@ -1246,7 +1164,6 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11 = st.tabs([
     "🌍 Route Heatmap",
     "🏁 Race Positions",
     "💤 Rest Locations",
-    "⛰️ Climbing Speed",
 ])
 
 # ── TAB 1: Leaderboard ────────────────────────────────────────────────────────
@@ -2857,45 +2774,5 @@ with tab10:
         top20_disp["Lon"]              = top20_disp["Lon"].round(4)
         st.dataframe(top20_disp, hide_index=True, use_container_width=True)
 
-# ── TAB 11: Climbing Speed ────────────────────────────────────────────────────
-
-with tab11:
-    st.subheader("Climbing Speed — All Finishers")
-    st.caption(
-        "Avg speed = GPS odometer distance ÷ elapsed time for climbing intervals. "
-        "Altitude smoothed with 21-point rolling median (~35 min) before classifying direction. "
-        "Climbing = net gain between smoothed points · Moving = speed > 2 km/h."
-    )
-
-    cd_df = build_climb_descend(raw, all_rider_names, race_df)
-
-    if cd_df.empty:
-        st.info("No climbing speed data available.")
-    else:
-        cd_fin = cd_df[cd_df["status"] == "FINISHED"].sort_values("avg_climb_kmh").reset_index(drop=True)
-
-        fig_climb = go.Figure(go.Bar(
-            y=cd_fin["name"].apply(lambda n: n.split()[-1] + f" (#{int(cd_fin.loc[cd_fin['name']==n,'rank'].iloc[0])})"),
-            x=cd_fin["avg_climb_kmh"],
-            orientation="h",
-            marker=dict(
-                color=cd_fin["rank"],
-                colorscale="RdYlGn_r",
-                colorbar=dict(title="Finish Rank", thickness=14, len=0.6),
-            ),
-            customdata=cd_fin[["name", "rank", "avg_climb_kmh"]].values,
-            hovertemplate=(
-                "<b>%{customdata[0]}</b> · Finish rank #%{customdata[1]}<br>"
-                "Avg climb speed: %{customdata[2]:.2f} km/h"
-                "<extra></extra>"
-            ),
-        ))
-        fig_climb.update_layout(
-            xaxis_title="Avg Climb Speed (km/h)",
-            height=max(400, len(cd_fin) * 22),
-            template="plotly_dark",
-            margin=dict(l=160, r=100, t=20, b=50),
-        )
-        st.plotly_chart(fig_climb, use_container_width=True)
 
 
