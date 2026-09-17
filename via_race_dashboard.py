@@ -1034,7 +1034,10 @@ def build_climb_descend(_raw, finisher_names, _race_df):
 
         alts = df_pts["alt"].values.astype(float)
         alts = np.where((alts < -100) | (alts > 2500), np.nan, alts)
-        alts = pd.Series(alts).ffill().bfill().values
+        alts = pd.Series(alts).ffill().bfill()
+        # Rolling median over 21 points (~35 min at 5-min GPS intervals) removes
+        # altitude noise (std ~50m/point) that otherwise swamps the 2m threshold.
+        alts = alts.rolling(21, center=True, min_periods=1).median().values
 
         speeds    = df_pts["speed"].values
         odos      = df_pts["odo"].values.astype(float)
@@ -1046,10 +1049,10 @@ def build_climb_descend(_raw, finisher_names, _race_df):
 
         moving = spd_pairs > 2
 
-        climb_dist = odo_diff[moving & (elev_diff > 2)].sum()
-        climb_time = dt_hrs[moving & (elev_diff > 2)].sum()
-        desc_dist  = odo_diff[moving & (elev_diff < -2)].sum()
-        desc_time  = dt_hrs[moving & (elev_diff < -2)].sum()
+        climb_dist = odo_diff[moving & (elev_diff > 0)].sum()
+        climb_time = dt_hrs[moving & (elev_diff > 0)].sum()
+        desc_dist  = odo_diff[moving & (elev_diff < 0)].sum()
+        desc_time  = dt_hrs[moving & (elev_diff < 0)].sum()
 
         if climb_dist <= 0 or climb_time <= 0 or desc_dist <= 0 or desc_time <= 0:
             continue
@@ -2861,7 +2864,8 @@ with tab11:
     st.subheader("Climb vs Descend Speed — All Riders")
     st.caption(
         "Avg speed = GPS odometer distance ÷ elapsed time for climbing vs descending intervals. "
-        "Climbing = elev diff > 2 m/point · Descending = elev diff < −2 m/point · Moving = speed > 2 km/h. "
+        "Altitude smoothed with 21-point rolling median (~35 min) before classifying direction. "
+        "Climbing = net gain between smoothed points · Descending = net loss · Moving = speed > 2 km/h. "
         "Participants shown as grey markers."
     )
 
