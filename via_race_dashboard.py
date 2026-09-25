@@ -1106,6 +1106,11 @@ _default_rider = next((r for r in ("Adam Bialek", "Jason Vail") if r in _pool0),
 if "selected_rider" not in st.session_state or st.session_state["selected_rider"] not in _pool0:
     st.session_state["selected_rider"] = _default_rider
 
+def _on_rider_select():
+    """Reset the Route Map rider selection when the sidebar rider changes."""
+    st.session_state.pop("map_riders_select", None)
+
+
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 
 with st.sidebar:
@@ -1132,6 +1137,7 @@ with st.sidebar:
         "Rider",
         _sb_pool,
         key="selected_rider",
+        on_change=_on_rider_select,
         help=(
             "Drives 🚴 Rider Profile, the per-rider view in 📋 Gate Order, "
             "and the default selection in 🗺️ Route Map."
@@ -1645,12 +1651,6 @@ with tab5:
             return ordered[start:end]
 
         _MAP_KEY = "map_riders_select"
-
-        # When the sidebar rider changes, drop the key so the multiselect
-        # reinitialises from `default` (the ±2 window) on this render.
-        if st.session_state.get("_map_last_rider") != selected_rider:
-            st.session_state["_map_last_rider"] = selected_rider
-            st.session_state.pop(_MAP_KEY, None)
 
         # Purge stale entries when the options list shrinks (e.g. status filter change)
         if _MAP_KEY in st.session_state:
