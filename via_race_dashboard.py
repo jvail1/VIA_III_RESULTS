@@ -1646,13 +1646,13 @@ with tab5:
 
         _MAP_KEY = "map_riders_select"
 
-        # Reset map selection whenever the sidebar rider changes
+        # When the sidebar rider changes, drop the key so the multiselect
+        # reinitialises from `default` (the ±2 window) on this render.
         if st.session_state.get("_map_last_rider") != selected_rider:
             st.session_state["_map_last_rider"] = selected_rider
-            st.session_state[_MAP_KEY] = _window_around(selected_rider, _perf_ordered)
+            st.session_state.pop(_MAP_KEY, None)
 
-        # Purge stale session state values whenever the options list changes
-        # (e.g. user changes the status filter, removing a previously-selected rider)
+        # Purge stale entries when the options list shrinks (e.g. status filter change)
         if _MAP_KEY in st.session_state:
             clean = [r for r in st.session_state[_MAP_KEY] if r in map_options]
             if clean != st.session_state[_MAP_KEY]:
