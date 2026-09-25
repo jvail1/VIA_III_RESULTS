@@ -1107,8 +1107,8 @@ if "selected_rider" not in st.session_state or st.session_state["selected_rider"
     st.session_state["selected_rider"] = _default_rider
 
 def _on_rider_select():
-    """Reset the Route Map rider selection when the sidebar rider changes."""
-    st.session_state.pop("map_riders_select", None)
+    """Bump the map key version so the multiselect reinitialises from default."""
+    st.session_state["_map_key_ver"] = st.session_state.get("_map_key_ver", 0) + 1
 
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
@@ -1650,7 +1650,7 @@ with tab5:
             start  = max(0, end - n)
             return ordered[start:end]
 
-        _MAP_KEY = "map_riders_select"
+        _MAP_KEY = f"map_riders_select_{st.session_state.get('_map_key_ver', 0)}"
 
         # Purge stale entries when the options list shrinks (e.g. status filter change)
         if _MAP_KEY in st.session_state:
