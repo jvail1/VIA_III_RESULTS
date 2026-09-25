@@ -1620,9 +1620,39 @@ with tab5:
         _adv_map_options  = sorted(adventure_df["name"].tolist()) if st.session_state.get("show_adventure") else []
         map_options = _race_map_options + _adv_map_options
 
+        # Build leaderboard-ordered list for ±2 default window
+        _fin_ordered  = (
+            filtered_df[filtered_df["status"] == "FINISHED"]
+            .sort_values("total_days", ascending=True)["name"].tolist()
+        )
+        _part_ordered = (
+            filtered_df[filtered_df["status"] == "PARTICIPANT"]
+            .sort_values(["gates_hit", "total_dist_km"], ascending=[False, False])["name"].tolist()
+        )
+        _adv_ordered  = (
+            adventure_df.sort_values("total_dist_km", ascending=False)["name"].tolist()
+            if st.session_state.get("show_adventure") else []
+        )
+        _perf_ordered = [r for r in (_fin_ordered + _part_ordered + _adv_ordered) if r in map_options]
+
+        def _window_around(rider, ordered, n=5):
+            if rider not in ordered:
+                return ordered[:n]
+            idx    = ordered.index(rider)
+            start  = max(0, idx - 2)
+            end    = min(len(ordered), start + n)
+            start  = max(0, end - n)
+            return ordered[start:end]
+
+        _MAP_KEY = "map_riders_select"
+
+        # Reset map selection whenever the sidebar rider changes
+        if st.session_state.get("_map_last_rider") != selected_rider:
+            st.session_state["_map_last_rider"] = selected_rider
+            st.session_state[_MAP_KEY] = _window_around(selected_rider, _perf_ordered)
+
         # Purge stale session state values whenever the options list changes
         # (e.g. user changes the status filter, removing a previously-selected rider)
-        _MAP_KEY = "map_riders_select"
         if _MAP_KEY in st.session_state:
             clean = [r for r in st.session_state[_MAP_KEY] if r in map_options]
             if clean != st.session_state[_MAP_KEY]:
@@ -1631,7 +1661,7 @@ with tab5:
         map_riders = st.multiselect(
             "Riders to display (max 5)",
             options=map_options,
-            default=[selected_rider] if selected_rider in _race_map_options else _race_map_options[:1],
+            default=_window_around(selected_rider, _perf_ordered),
             key=_MAP_KEY,
             max_selections=5,
         )
