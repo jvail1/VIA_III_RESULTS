@@ -1153,8 +1153,9 @@ gates_replay_df  = build_gates_replay_data(arrivals_all, race_df, max_replay_hou
 
 # ── Tabs ──────────────────────────────────────────────────────────────────────
 
-tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11 = st.tabs([
     "🏆 Leaderboard",
+    "🧭 Adventure",
     "🚴 Rider Profile",
     "✅ Gate Compliance",
     "🗺️ Route Map",
@@ -1303,9 +1304,74 @@ with tab1:
     st.caption("ℹ️ The Madcap.cc tracker may undercount total distance by ~10%. For more accurate figures, consult your personal GPS device or head unit data.")
 
 
-# ── TAB 2: Rider Profile ──────────────────────────────────────────────────────
+# ── TAB 2: Adventure ─────────────────────────────────────────────────────────
 
 with tab2:
+    st.subheader("Adventure Riders — Distance Covered")
+    st.caption(f"{len(adventure_df)} riders · sorted by total distance · Adventure riders follow a separate route")
+
+    if adventure_df.empty:
+        st.info("No Adventure rider data available.")
+    else:
+        adv_sorted = adventure_df.sort_values("total_dist_km", ascending=False).reset_index(drop=True)
+        adv_sorted["label"] = adv_sorted["name"]
+
+        fig_adv = go.Figure()
+        fig_adv.add_trace(go.Bar(
+            y=adv_sorted["label"],
+            x=adv_sorted["total_dist_km"],
+            orientation="h",
+            marker_color=STATUS_COLORS["ADVENTURE"],
+            customdata=adv_sorted[["name", "bib", "total_dist_km", "ride_time_hrs", "avg_speed_kmh"]].values,
+            hovertemplate=(
+                "<b>%{customdata[0]}</b>  Bib %{customdata[1]}<br>"
+                "Distance: %{customdata[2]:,.0f} km<br>"
+                "Ride time: %{customdata[3]:.1f} hrs<br>"
+                "Avg speed: %{customdata[4]:.1f} km/h"
+                "<extra></extra>"
+            ),
+        ))
+
+        for _, row in adv_sorted.iterrows():
+            if row["total_dist_km"]:
+                fig_adv.add_annotation(
+                    y=row["label"], x=row["total_dist_km"] + 15,
+                    text=f"{row['total_dist_km']:,.0f} km",
+                    showarrow=False, xanchor="left",
+                    font=dict(size=10, color="#cccccc"),
+                )
+
+        fig_adv.update_layout(
+            xaxis=dict(title="Distance (km)"),
+            yaxis=dict(
+                categoryorder="array",
+                categoryarray=adv_sorted["label"].tolist()[::-1],
+            ),
+            height=max(400, len(adv_sorted) * 22 + 60),
+            template="plotly_dark",
+            margin=dict(l=200, r=120, t=20, b=40),
+            showlegend=False,
+        )
+        st.plotly_chart(fig_adv, use_container_width=True)
+
+        st.divider()
+        st.subheader("Adventure Rider Summary")
+        adv_tbl = adv_sorted[["name", "bib", "total_dist_km", "ride_time_hrs", "avg_speed_kmh"]].copy()
+        adv_tbl.columns = ["Rider", "Bib", "Distance (km)", "Ride Time (hrs)", "Avg Speed (km/h)"]
+        adv_tbl["Distance (km)"] = adv_tbl["Distance (km)"].map("{:,.0f}".format)
+        adv_tbl["Ride Time (hrs)"] = adv_tbl["Ride Time (hrs)"].apply(
+            lambda x: f"{x:.1f}" if pd.notna(x) else "—"
+        )
+        adv_tbl["Avg Speed (km/h)"] = adv_tbl["Avg Speed (km/h)"].apply(
+            lambda x: f"{x:.1f}" if pd.notna(x) else "—"
+        )
+        st.dataframe(adv_tbl, hide_index=True, use_container_width=True)
+        st.caption("ℹ️ The Madcap.cc tracker may undercount total distance by ~10%.")
+
+
+# ── TAB 3: Rider Profile ──────────────────────────────────────────────────────
+
+with tab3:
     if not st.session_state.get("show_adventure") and not adventure_df.empty:
         st.info(
             f"Adventure riders are not shown. Enable **Include Adventure Riders** in the sidebar to view their profiles.",
@@ -1488,9 +1554,9 @@ with tab2:
             )
             st.plotly_chart(fig_spd_dist, use_container_width=True)
 
-# ── TAB 3: Gate Compliance ────────────────────────────────────────────────────
+# ── TAB 4: Gate Compliance ────────────────────────────────────────────────────
 
-with tab3:
+with tab4:
     st.subheader("Gate Compliance Matrix — All Race Riders")
     st.caption(f"Detection radius: {RADIUS_M:,} m  ·  Green = hit, Red = missed, Grey = no data")
 
@@ -1537,9 +1603,9 @@ with tab3:
     )
     st.plotly_chart(fig_heat, use_container_width=True)
 
-# ── TAB 4: Route Map ──────────────────────────────────────────────────────────
+# ── TAB 5: Route Map ──────────────────────────────────────────────────────────
 
-with tab4:
+with tab5:
     st.subheader("GPS Route Map")
 
     if not st.session_state.get("show_adventure") and not adventure_df.empty:
@@ -1644,9 +1710,9 @@ with tab4:
         )
         st.plotly_chart(fig_map, use_container_width=True)
 
-# ── TAB 5: Gate Order ─────────────────────────────────────────────────────────
+# ── TAB 6: Gate Order ─────────────────────────────────────────────────────────
 
-with tab5:
+with tab6:
     st.subheader("Gate Visit Order")
     st.caption(
         "🔵 Ordered — must be visited in sequence (Start → Brocken → Fredriksten → Suleskard)  "
@@ -1831,9 +1897,9 @@ with tab5:
     )
     st.plotly_chart(fig_ord, use_container_width=True)
 
-# ── TAB 6: Segments ───────────────────────────────────────────────────────────
+# ── TAB 7: Segments ───────────────────────────────────────────────────────────
 
-with tab6:
+with tab7:
     st.subheader("Gate-to-Gate Segment Analysis")
     st.caption("Avg speed (km/h) per leg = GPS odometer distance ÷ elapsed time · legs shared by >5 finishers · hover for rider details")
 
@@ -1987,9 +2053,9 @@ with tab6:
     top5_disp["Elapsed (h)"] = top5_disp["Elapsed (h)"].round(2)
     st.dataframe(top5_disp, hide_index=True, use_container_width=True)
 
-# ── TAB 7: Route Efficiency ───────────────────────────────────────────────────
+# ── TAB 8: Route Efficiency ───────────────────────────────────────────────────
 
-with tab7:
+with tab8:
     st.subheader("Route Efficiency — Distance vs. Finish Time")
     st.caption(
         "Each dot is a Race finisher. X = total km ridden · Y = elapsed race time. "
@@ -2156,9 +2222,9 @@ with tab7:
     )
     st.plotly_chart(fig_rest, use_container_width=True)
 
-# ── TAB 8: Route Heatmap ──────────────────────────────────────────────────────
+# ── TAB 9: Route Heatmap ──────────────────────────────────────────────────────
 
-with tab8:
+with tab9:
     st.subheader("Route Heatmap — All Rider Tracks")
     st.caption(
         "Every rider's GPS track overlaid. "
@@ -2409,9 +2475,9 @@ def race_replay_fragment(replay_df, gates_replay_df, max_hours, fixed_order):
         st.plotly_chart(fig_replay, use_container_width=True, key="replay_chart")
 
 
-# ── TAB 9: Race Positions ─────────────────────────────────────────────────────
+# ── TAB 10: Race Positions ────────────────────────────────────────────────────
 
-with tab9:
+with tab10:
     st.subheader("🎬 Race Replay")
     st.caption("Riders fixed in final-finish order (leader at top). Bar color = gates hit (yellow → green). Label shows gate count. Hover for details.")
 
@@ -2606,9 +2672,9 @@ with tab9:
                 },
             )
 
-# ── TAB 10: Rest Locations ────────────────────────────────────────────────────
+# ── TAB 11: Rest Locations ────────────────────────────────────────────────────
 
-with tab10:
+with tab11:
     st.subheader("Rest Locations — Where Riders Stopped")
     st.caption("Stops where speed < 2 km/h for >= 45 minutes, clipped to race window. Includes all riders.")
 
