@@ -19,24 +19,30 @@ PALETTE_COLORS = 128  # GIF colour depth
 # 2024: year-side (IMG_2050 / Hannibal) → animal-side (IMG_2054 / elephant)
 # 2025: year-side (IMG_2053 / VIA Race Germany) → animal-side (IMG_2051 / eagle)
 # 2026: year-side (IMG_2049 / Ultima Thule) → animal-side (IMG_2052 / orca)
+# rotation: degrees CW to bring medal hole to 12 o'clock
 SEQUENCE = [
-    ("2050", "VIA I · 2024"),
-    ("2054", "VIA I · 2024 · Elephant"),
-    ("2053", "VIA II · 2025"),
-    ("2051", "VIA II · 2025 · Eagle"),
-    ("2049", "VIA III · 2026"),
-    ("2052", "VIA III · 2026 · Orca"),
+    ("2050", "VIA I · 2024",            +15),
+    ("2054", "VIA I · 2024 · Elephant",  -5),
+    ("2053", "VIA II · 2025",            -5),
+    ("2051", "VIA II · 2025 · Eagle",     0),
+    ("2049", "VIA III · 2026",           -10),
+    ("2052", "VIA III · 2026 · Orca",     0),
 ]
 
 
-def load_square(num: str, size: int) -> Image.Image:
-    """Load a JPEG, centre-crop to square, resize, apply circular mask on white bg."""
+def load_square(num: str, size: int, rotation: int = 0) -> Image.Image:
+    """Load a JPEG, centre-crop to square, rotate to 12 o'clock, resize, apply circular mask."""
     img = Image.open(BASE / f"IMG_{num}_hq.jpg").convert("RGBA")
     w, h = img.size
     side = min(w, h)
     left = (w - side) // 2
     top  = (h - side) // 2
     img  = img.crop((left, top, left + side, top + side))
+
+    # Rotate before resizing so we work at full resolution; expand=False keeps square
+    if rotation:
+        img = img.rotate(-rotation, resample=Image.BICUBIC, expand=False)
+
     img  = img.resize((size, size), Image.LANCZOS)
 
     # Circular mask
@@ -62,7 +68,7 @@ def crossfade(img_a: Image.Image, img_b: Image.Image, steps: int):
 
 
 print("Loading images…")
-imgs = [load_square(num, SIZE) for num, _ in SEQUENCE]
+imgs = [load_square(num, SIZE, rot) for num, _, rot in SEQUENCE]
 
 frames = []
 durations = []
