@@ -1107,8 +1107,8 @@ if "selected_rider" not in st.session_state or st.session_state["selected_rider"
     st.session_state["selected_rider"] = _default_rider
 
 def _on_rider_select():
-    """Bump the map key version so the multiselect reinitialises from default."""
-    st.session_state["_map_key_ver"] = st.session_state.get("_map_key_ver", 0) + 1
+    """Signal that the Route Map multiselect should reset to the ±2 cohort."""
+    st.session_state["_map_reset_pending"] = True
 
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
@@ -1650,7 +1650,13 @@ with tab5:
             start  = max(0, end - n)
             return ordered[start:end]
 
-        _MAP_KEY = f"map_riders_select_{st.session_state.get('_map_key_ver', 0)}"
+        _MAP_KEY = "map_riders_select"
+
+        # When the sidebar rider changes, pre-set the widget value to the ±2 cohort.
+        # Pre-setting session_state[key] before the widget renders is the reliable
+        # way to reset a multiselect — Streamlit uses the pre-set value directly.
+        if st.session_state.pop("_map_reset_pending", False):
+            st.session_state[_MAP_KEY] = _window_around(selected_rider, _perf_ordered)
 
         # Purge stale entries when the options list shrinks (e.g. status filter change)
         if _MAP_KEY in st.session_state:
