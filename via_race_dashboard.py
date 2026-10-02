@@ -2579,6 +2579,11 @@ def race_replay_fragment(replay_df, gates_replay_df, max_hours):
 
 with tab10:
     st.subheader("🎬 Race Replay")
+    st.warning(
+        "⚠️ **Photosensitivity warning** — pressing Play starts a flashing animation. "
+        "If you are sensitive to rapidly changing images or flashing lights, do not use the replay feature.",
+        icon=None,
+    )
     st.caption("Sorted by gates hit (primary) then km traveled (tiebreaker) — leader at top. Bar color = gates hit (yellow → green). Label shows gate count. Hover for details.")
 
     if replay_df.empty:
