@@ -1127,28 +1127,37 @@ if "selected_rider" not in st.session_state or st.session_state["selected_rider"
     st.session_state["selected_rider"] = _default_rider
 
 def _on_rider_select():
-    """Reset the Route Map multiselect to the ±2 leaderboard cohort around the new rider.
-    Setting the widget key inside a callback happens before the next rerun, so
-    Streamlit uses the new value rather than restoring the previous frontend state.
+    """Reset the Route Map to the ±2 leaderboard cohort around the newly selected rider.
+
+    Strategy: bump _map_key_ver so the multiselect gets a brand-new widget key on
+    the next render (invalidating all frontend state for the old key), AND pre-write
+    the cohort window into that new key so Streamlit uses it instead of `default`.
     """
+    new_ver   = st.session_state.get("_map_key_ver", 0) + 1
+    st.session_state["_map_key_ver"] = new_ver
+
     new_rider = st.session_state["selected_rider"]
-    sf    = st.session_state.get("status_filter") or ["FINISHED", "PARTICIPANT"]
-    fdf   = race_df[race_df["status"].isin(sf)]
-    fin   = fdf[fdf["status"] == "FINISHED"].sort_values("total_days")["name"].tolist()
-    part  = (fdf[fdf["status"] == "PARTICIPANT"]
-             .sort_values(["gates_hit", "total_dist_km"], ascending=[False, False])["name"].tolist())
-    adv   = (adventure_df.sort_values("total_dist_km", ascending=False)["name"].tolist()
-             if st.session_state.get("show_adventure") else [])
-    ordered = fin + part + adv
+    sf        = st.session_state.get("status_filter") or ["FINISHED", "PARTICIPANT"]
+    fdf       = race_df[race_df["status"].isin(sf)]
+    fin       = fdf[fdf["status"] == "FINISHED"].sort_values("total_days")["name"].tolist()
+    part      = (fdf[fdf["status"] == "PARTICIPANT"]
+                 .sort_values(["gates_hit", "total_dist_km"], ascending=[False, False])["name"].tolist())
+    adv       = (adventure_df.sort_values("total_dist_km", ascending=False)["name"].tolist()
+                 if st.session_state.get("show_adventure") else [])
+    ordered   = fin + part + adv
+
     if new_rider not in ordered:
         window = ordered[:5]
     else:
-        idx   = ordered.index(new_rider)
-        start = max(0, idx - 2)
-        end   = min(len(ordered), start + 5)
-        start = max(0, end - 5)
+        idx    = ordered.index(new_rider)
+        start  = max(0, idx - 2)
+        end    = min(len(ordered), start + 5)
+        start  = max(0, end - 5)
         window = ordered[start:end]
-    st.session_state["map_riders_select"] = window
+
+    # Write window into the NEW key name — Streamlit will find it already populated
+    # and use it directly, bypassing `default` and any old frontend state.
+    st.session_state[f"map_riders_select_{new_ver}"] = window
 
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
@@ -1708,7 +1717,7 @@ with tab5:
             start  = max(0, end - n)
             return ordered[start:end]
 
-        _MAP_KEY = "map_riders_select"
+        _MAP_KEY = f"map_riders_select_{st.session_state.get('_map_key_ver', 0)}"
 
         # Purge stale entries when the options list shrinks (e.g. status filter change)
         if _MAP_KEY in st.session_state:
