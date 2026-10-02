@@ -1421,7 +1421,13 @@ with tab3:
             )
         with _gif_col:
             if MEDAL_GIF_PATH.exists():
-                st.image(str(MEDAL_GIF_PATH), width=180)
+                import base64 as _b64
+                _gif_b64 = _b64.b64encode(MEDAL_GIF_PATH.read_bytes()).decode()
+                st.markdown(
+                    f'<img src="data:image/gif;base64,{_gif_b64}" width="180" '
+                    f'style="border-radius:50%;display:block;margin:auto;">',
+                    unsafe_allow_html=True,
+                )
     else:
         st.subheader(f"{selected_rider}  ·  Bib {rider_row['bib']}")
 
