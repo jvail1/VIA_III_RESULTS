@@ -1238,6 +1238,7 @@ with tab1:
     )
     st.divider()
 
+    st.caption("🎖️ = Completed all three VIA Race editions (2024 · 2025 · 2026)")
     st.subheader("Finisher Leaderboard — Elapsed Race Time")
 
     finishers = race_df[race_df["status"] == "FINISHED"].copy()
@@ -1368,7 +1369,7 @@ with tab1:
 
 with tab2:
     st.subheader("Adventure Riders — Distance Covered")
-    st.caption(f"{len(adventure_df)} riders · sorted by total distance · Adventure riders follow a separate route")
+    st.caption(f"{len(adventure_df)} riders · sorted by total distance · Adventure riders follow a separate route · 🎖️ = Completed all three VIA Race editions (2024 · 2025 · 2026)")
 
     if adventure_df.empty:
         st.info("No Adventure rider data available.")
