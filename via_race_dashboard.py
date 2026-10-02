@@ -1410,26 +1410,25 @@ with tab3:
         rider_row = race_df[race_df["name"] == selected_rider].iloc[0]
     track = get_rider_track(raw, selected_rider)
 
+    st.subheader(f"{selected_rider}  ·  Bib {rider_row['bib']}")
     _is_triple = selected_rider in TRIPLE_EDITION_FINISHERS
-    if _is_triple:
-        _badge_col, _gif_col = st.columns([3, 1])
-        with _badge_col:
-            st.subheader(f"{selected_rider}  ·  Bib {rider_row['bib']}")
-            st.success(
-                "🎖️ **Triple Edition Finisher** — VIA Race I (2024) · VIA Race II (2025) · VIA Race III (2026)",
-                icon=None,
+    if _is_triple and MEDAL_GIF_PATH.exists():
+        import base64 as _b64
+        _gif_b64 = _b64.b64encode(MEDAL_GIF_PATH.read_bytes()).decode()
+        _, _mid, _ = st.columns([2, 1, 2])
+        with _mid:
+            st.markdown(
+                f'<img src="data:image/gif;base64,{_gif_b64}" width="220" '
+                f'style="border-radius:50%;display:block;margin:0 auto 8px;">',
+                unsafe_allow_html=True,
             )
-        with _gif_col:
-            if MEDAL_GIF_PATH.exists():
-                import base64 as _b64
-                _gif_b64 = _b64.b64encode(MEDAL_GIF_PATH.read_bytes()).decode()
-                st.markdown(
-                    f'<img src="data:image/gif;base64,{_gif_b64}" width="180" '
-                    f'style="border-radius:50%;display:block;margin:auto;">',
-                    unsafe_allow_html=True,
-                )
-    else:
-        st.subheader(f"{selected_rider}  ·  Bib {rider_row['bib']}")
+        st.markdown(
+            "<p style='text-align:center;font-size:1.05rem;margin-top:0'>"
+            "🎖️ <strong>Triple Edition Finisher</strong> &nbsp;·&nbsp; "
+            "VIA Race I (2024) &nbsp;·&nbsp; VIA Race II (2025) &nbsp;·&nbsp; VIA Race III (2026)"
+            "</p>",
+            unsafe_allow_html=True,
+        )
 
     # KPI cards
     if _is_adventure:
