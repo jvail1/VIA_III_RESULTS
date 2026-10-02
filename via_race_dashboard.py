@@ -86,7 +86,7 @@ OFFICIAL_FINISHER_OVERRIDES = {
     "Johann Bollen":      {},
 }
 
-# Riders who completed all three VIA Race editions (2024, 2025, 2026)
+# Riders who participated in all three VIA Race editions (2024, 2025, 2026)
 TRIPLE_EDITION_FINISHERS = {
     "Jason Vail",
     "Adam Bialek",
@@ -1238,7 +1238,7 @@ with tab1:
     )
     st.divider()
 
-    st.caption("🎖️ = Completed all three VIA Race editions (2024 · 2025 · 2026)")
+    st.caption("🎖️ = Participated in all 3 VIA Race editions (2024 · 2025 · 2026)")
     st.subheader("Finisher Leaderboard — Elapsed Race Time")
 
     finishers = race_df[race_df["status"] == "FINISHED"].copy()
@@ -1369,7 +1369,7 @@ with tab1:
 
 with tab2:
     st.subheader("Adventure Riders — Distance Covered")
-    st.caption(f"{len(adventure_df)} riders · sorted by total distance · Adventure riders follow a separate route · 🎖️ = Completed all three VIA Race editions (2024 · 2025 · 2026)")
+    st.caption(f"{len(adventure_df)} riders · sorted by total distance · Adventure riders follow a separate route · 🎖️ = Participated in all 3 VIA Race editions (2024 · 2025 · 2026)")
 
     if adventure_df.empty:
         st.info("No Adventure rider data available.")
@@ -1455,7 +1455,7 @@ with tab3:
         with _title_col:
             st.subheader(f"{selected_rider}  ·  Bib {rider_row['bib']}")
             st.success(
-                "🎖️ **Triple Edition Finisher** — VIA Race I (2024) · VIA Race II (2025) · VIA Race III (2026)",
+                "🎖️ **Triple Edition Participant** — VIA Race I (2024) · VIA Race II (2025) · VIA Race III (2026)",
                 icon=None,
             )
         with _gif_col:
