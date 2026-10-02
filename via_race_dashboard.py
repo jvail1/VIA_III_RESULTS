@@ -86,6 +86,26 @@ OFFICIAL_FINISHER_OVERRIDES = {
     "Johann Bollen":      {},
 }
 
+# Riders who completed all three VIA Race editions (2024, 2025, 2026)
+TRIPLE_EDITION_FINISHERS = {
+    "Jason Vail",
+    "Adam Bialek",
+    "Bruno Wicht",
+    "Calvin OKeeffe",
+    "Anisa Aubin",
+    "Jan-Willem Bobbink",
+    "Harry Johnson",
+    "Matthew Downie",
+    "Enrico Halix & Malte Weise",
+    "Jair Hoogland",
+    "Laurens Wolting",
+    "Lucas Becker",
+    "Sam Muscat",
+    "Johannes Zapotoczky",
+}
+
+MEDAL_GIF_PATH = Path("via_medals/medals_rotating.gif")
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def haversine_min(lats, lons, gate_lat, gate_lon):
@@ -1390,7 +1410,20 @@ with tab3:
         rider_row = race_df[race_df["name"] == selected_rider].iloc[0]
     track = get_rider_track(raw, selected_rider)
 
-    st.subheader(f"{selected_rider}  ·  Bib {rider_row['bib']}")
+    _is_triple = selected_rider in TRIPLE_EDITION_FINISHERS
+    if _is_triple:
+        _badge_col, _gif_col = st.columns([3, 1])
+        with _badge_col:
+            st.subheader(f"{selected_rider}  ·  Bib {rider_row['bib']}")
+            st.success(
+                "🎖️ **Triple Edition Finisher** — VIA Race I (2024) · VIA Race II (2025) · VIA Race III (2026)",
+                icon=None,
+            )
+        with _gif_col:
+            if MEDAL_GIF_PATH.exists():
+                st.image(str(MEDAL_GIF_PATH), width=180)
+    else:
+        st.subheader(f"{selected_rider}  ·  Bib {rider_row['bib']}")
 
     # KPI cards
     if _is_adventure:
