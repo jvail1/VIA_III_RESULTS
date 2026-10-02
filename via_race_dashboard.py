@@ -1245,7 +1245,10 @@ with tab1:
     finishers["rest_hrs"]    = finishers["elapsed_hrs"] - finishers["ride_time_hrs"]
     finishers = finishers.sort_values("elapsed_hrs", ascending=True).reset_index(drop=True)
     finishers["rank"]  = range(1, len(finishers) + 1)
-    finishers["label"] = finishers.apply(lambda r: f"#{int(r['rank'])}  {r['name']}", axis=1)
+    finishers["label"] = finishers.apply(
+        lambda r: f"#{int(r['rank'])}  {r['name']}  🎖️" if r["name"] in TRIPLE_EDITION_FINISHERS
+        else f"#{int(r['rank'])}  {r['name']}", axis=1
+    )
 
     fig_lb = go.Figure()
     fig_lb.add_trace(go.Bar(
@@ -1312,7 +1315,9 @@ with tab1:
         ["gates_hit", "total_dist_km"], ascending=[False, False]
     ).reset_index(drop=True)
     parts["label"] = parts.apply(
-        lambda r: f"{r['name']}  ·  {int(r['gates_hit'])}/19 gates", axis=1
+        lambda r: f"{r['name']}  🎖️  ·  {int(r['gates_hit'])}/19 gates"
+        if r["name"] in TRIPLE_EDITION_FINISHERS
+        else f"{r['name']}  ·  {int(r['gates_hit'])}/19 gates", axis=1
     )
 
     fig_parts = go.Figure()
@@ -1369,7 +1374,9 @@ with tab2:
         st.info("No Adventure rider data available.")
     else:
         adv_sorted = adventure_df.sort_values("total_dist_km", ascending=False).reset_index(drop=True)
-        adv_sorted["label"] = adv_sorted["name"]
+        adv_sorted["label"] = adv_sorted["name"].apply(
+            lambda n: f"{n}  🎖️" if n in TRIPLE_EDITION_FINISHERS else n
+        )
 
         fig_adv = go.Figure()
         fig_adv.add_trace(go.Bar(
