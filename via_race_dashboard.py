@@ -45,9 +45,10 @@ if _required_pw:
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
-DATA_PATH        = "via_race_26_export.json"
-KML_PATH         = "VIA Chapter III - RACE Route & Locations.kml"
-ADV_ROUTE_PATH   = "VIA_ADVENTURE_C3_route.gpx"
+_HERE            = Path(__file__).parent
+DATA_PATH        = str(_HERE / "via_race_26_export.json")
+KML_PATH         = str(_HERE / "VIA Chapter III - RACE Route & Locations.kml")
+ADV_ROUTE_PATH   = str(_HERE / "VIA_ADVENTURE_C3_route.gpx")
 RADIUS_M         = 1000
 
 STATUS_COLORS = {
@@ -237,11 +238,15 @@ def compute_elev_gain(pts, valid_range=(-100, 2500), step_threshold=5):
 
 @st.cache_data
 def load_raw():
-    if not Path(DATA_PATH).exists():
-        zip_path = DATA_PATH.replace(".json", ".zip")
+    if Path(DATA_PATH).exists():
+        with open(DATA_PATH) as f:
+            return json.load(f)
+    tmp_json = Path("/tmp/via_race_26_export.json")
+    if not tmp_json.exists():
+        zip_path = _HERE / "via_race_26_export.zip"
         with zipfile.ZipFile(zip_path) as zf:
-            zf.extractall(".")
-    with open(DATA_PATH) as f:
+            zf.extract("via_race_26_export.json", "/tmp")
+    with open(tmp_json) as f:
         return json.load(f)
 
 
