@@ -3,9 +3,8 @@ VIA_ROUTE_INSPECTOR/
 upload_gate_photos.py
 via_III_planner.html
 
-# Race data export — contains full rider names and GPS tracks, kept out of git
+# Race data export — JSON is large (60 MB), zip committed instead
 via_race_26_export.json
-via_race_26_export.zip
 
 # Generated map artefacts
 via_race_26_tracks.html
